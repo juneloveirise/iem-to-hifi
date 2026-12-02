@@ -7,10 +7,11 @@ description: >-
   sample rate, fetches multi-rig FR measurements (Squiglink 5128/711, Hangout
   indices, or structured manual fallback URLs / local .txt/.csv/HuiHiFi .json
   upload), diagnoses the specific IEM's tonal flaws, iteratively optimizes
-  Native-Sovereign low-Q transients + 5,000-ear cochlear unmasking + ZeroDelay-Orthogonal
-  EQ-coupled 6th-order 1020 Hz vocal-locked 2x2 over-ear headstage (zero series all-pass)
-  to the Pareto physical frontier, verifies 7 deterministic safety & transient gates,
-  deploys live with instant dry/wet A/B switching, and iterates from listening feedback.
+  Native-Sovereign low-Q transients + 5,000-ear cochlear unmasking + MirrorLock
+  Side-Orthogonal 2x2 over-ear headstage (0.000 dB algebraic per-note center lock,
+  zero series all-pass) to the Pareto physical frontier, verifies 7 deterministic
+  safety, zero-shift & transient gates, deploys live with instant dry/wet A/B
+  switching, and iterates from listening feedback.
 ---
 
 # `iem=>hifi` — Universal IEM → Hi-Fi Methodology & Zero-Friction Live Skill
@@ -29,9 +30,9 @@ Target scenario: a user plugs **any regular IEM** directly into a **MacBook (3.5
 3. **Clear Every Deployment Obstacle Automatically:**
    - Probe the host audio stack first (`probe`). Detect missing components (`camilladsp`, `BlackHole 16ch`, `SwitchAudioSource` on macOS; `EqualizerAPO` on Windows), provide exact one-click install commands (and install with user consent), match host sample rate (`--samplerate auto`), and load live with `deploy start` plus a gain-matched **Dry Bypass** profile for instant A/B comparison.
    - **Never silently change system volume.** Always tell the user the safe preamp attenuation so they can level-match when comparing.
-4. **Native-Sovereign Low-Q + Zero-All-Pass Direct Path + 7-Gate Deterministic Signoff (`v1.2.0`):**
-   - Reject high-Q brute-force Diffuse-Field inversion AND **permanently ban series all-pass filters on the direct `1.0` path** (28-round impulse/envelope debug proved even a 1st-order series all-pass drags `200–1k` transients, splits multi-band arrivals, and wastes `-2.7 dB` headroom).
-   - Every generated profile MUST pass all 7 deterministic gates (`verification_6gates.all_7_gates_passed == true`: `≥ +1.50 dB` worst-case headroom, 6 adversarial `0 dBFS` `8×` true-peak tests `< -1.5 dBTP`, EQ-coupled 13-band `1/3-Oct` + male-vocal `140–500 Hz` `1/6-Oct` written-FIR laser centering, `0.0 μs` ITD, `< -150 dB` pre-ringing, `< -180 dBc` two-tone IMD, plus **Gate-7 wideband phase-coherent transient check**) and visual inspection of the 4K showcase PNG before live deployment.
+4. **Native-Sovereign Low-Q + MirrorLock Algebraic Center Lock + 7-Gate Deterministic Signoff (`v1.3.0`):**
+   - Reject high-Q brute-force Diffuse-Field inversion, **permanently ban series all-pass filters on the direct `1.0` path**, AND **never put asymmetric low-mid velvet on the center Mono channel `M`** (even when fixed `1/6-Oct` grids look balanced, `550–880 Hz` sliding `1/6-Oct` / `1/24-Oct` per-note comb ripples and `1.5–6 ms` Haas asymmetry can still shift real singing vocals sideways by `0.5 dB`).
+   - Use **`MirrorLock Side-Orthogonal` (`M_LL + M_RL ≡ M_LR + M_RR ≡ M_unit`)**: every generated profile MUST pass all 7 deterministic gates (`verification_6gates.all_7_gates_passed == true`: `≥ +1.50 dB` headroom, 6 adversarial `0 dBFS` `8×` true-peak tests `< -1.5 dBTP`, written-FIR continuous sliding `1/6-Oct` + per-note `1/24-Oct` + `0–20 ms` Haas `≤ 0.05 dB`, `0.0 μs` ITD, `< -150 dB` pre-ringing, `< -180 dBc` IMD, plus **Gate-7 wideband coherent transient check**) and visual inspection of the 4K showcase PNG before live deployment.
 
 ---
 
@@ -88,7 +89,7 @@ Verify before deploying:
    - `verification_6gates.all_7_gates_passed == true` (including `gate7_wideband_phase_coherent_transients`)
    - Inspect `iem_diagnosis` (confirm the EQ addressed the IEM's real measured flaws, not blindly copied another IEM)
    - Inspect `spatial_2x2.pareto_climb_trace` (confirm the spatial engine stopped at the all-green Pareto knee before the overpush cliff)
-   - Confirm written-FIR `written_fir_max_250_16k_ild_db <= 0.15`, `written_fir_male_140_500hz_1_6oct_max_ild_db <= 0.30`, and `written_fir_vocal_240_4500_lr_split_ms <= 0.35`
+   - Confirm written-FIR `written_fir_100_16k_sliding_1_6oct_max_db <= 0.05`, `written_fir_130_3k6_per_note_1_24oct_max_db <= 0.05`, `written_fir_vocal_haas_0_20ms_max_db <= 0.05`, and `written_fir_vocal_240_4500_lr_split_ms <= 0.12`
 2. Visually inspect `outputs/<iem_slug>/<iem_slug>_<style>_4k_showcase.png`.
 
 ### Step 4 — One-Click Live Deployment & Instant Dry/Wet A/B Comparison
@@ -132,7 +133,7 @@ Once verified (and host dependencies from Step 1 are ready), load it live direct
 | **"Bass hits hard, but feels slightly slow / loose"** | Low-frequency group delay (`GD60`) too high or low-mid spatial tail (`E2E_LM_T20`) > 8.5 ms | Keep 100% pure minimum-phase EQ + pure `1.0` zero-all-pass direct path; reduce `120–170 Hz` mud by `-0.5 to -1.0 dB`; tighten orthogonal velvet tail so `GD60 < 0.5 ms` & `E2E_LM_T20 <= 8.0 ms`. |
 | **"Soundstage / over-ear body still feels too small"** | Insufficient `180–2000 Hz` binaural decorrelation (`ChestASW` / `MidASW`) | Use `--spatial apex_full`; verify `ChestASW` & `IPD` at the all-green L2 Pareto knee; **never** add series all-pass or push past the Pareto cliff where `VCoreIACC < 0.94`, `AzStd > 1.05 dB`, or `1/24-Oct` comb notches bloat headroom. |
 | **"Vocals feel unfocused / drifting or too close to my face"** | Diffuse energy leaking into `1–3.6 kHz` vocal core, OR `1.4–2.4 kHz` forwardness | Enforce the 6th-order `1020 Hz` steep low-pass wall (`VCoreIACC >= 0.975`) and dip `1.5–1.8 kHz` gently (`-0.4 to -0.8 dB`, low Q) to step vocals naturally into the stage with instruments. |
-| **"Center image tilts slightly Left/Right (~0.2–0.5 dB) or specific male vocals shift right/left"** | **1/3-Oct Goodhart trap**: unoptimized low-mid velvet cancels out in wide 1/3-Oct averages while hiding `±4–5 dB` narrowband `1/6-Oct` ERB swings that pull individual vocal fundamentals sideways | Use `v1.2` **ZeroDelay-Orthogonal smooth LogSumExp multi-lag sparse velvet** (capped side-branch `|E| ≤ 0.55`, dual-grid `1/6-Oct` + `1/3-Oct` EQ-coupled centering: male `140–500 Hz ≤ 0.25 dB`, mean male phase `±1°`) — **never** resort to series all-pass on the direct `1.0` path! |
+| **"Center image tilts slightly Left/Right (~0.2–0.5 dB) or specific male vocals shift right/left"** | **Sliding-ERB / Per-Note `1/24-Oct` & Haas Goodhart trap**: asymmetric low-mid velvet on the center Mono channel `M` can look balanced on fixed grids while hiding `±4–11 dB` per-note `1/24-Oct` peaks and `1.5–6 ms` Haas bias—OR physical IEM unit mismatch / tip seal asymmetry | Use `v1.3` **`MirrorLock Side-Orthogonal`** (`M_LL + M_RL ≡ M_LR + M_RR`, guaranteeing `0.0000 dB` per-note/sliding/Haas center lock and `≤ 0.015 dB` L/R swap bias) — **never** resort to series all-pass on `1.0`! Also A/B switch to the gain-matched **Dry Bypass** profile (`deploy switch`) to separate DSP balance from physical IEM/ear-tip imbalance. |
 | **"Specific bass notes feel boomy / fatiguing over long sessions (even without obvious midrange masking)"** | Sub-bass (`25–75 Hz`) stacked > `+5 dB` above 5128 DF `-1 dB/oct` AND/OR `+1.5–2.5 dB` single-ear spatial resonance peaks in `160–350 Hz` | Trim `45 Hz` low shelf gently (`-1.5 to -2.0 dB`, keep `GD60 < 0.8 ms`), flatten `250–320 Hz` upper-bass hump, and cap single-ear spatial magnitude peaks (`|E| ≤ 0.55`, `ear_1/6_peak ≤ +0.55 dB`). |
 | **"Electrostatic snap / micro-transients feel blunted or smeared"** | Series all-pass phase dispersion on the direct `1.0` path (`E(0.2ms) < 98%`, `200–1k` lag `> 1.5 ms`, or `240 Hz + 4.5 kHz` split `> 0.35 ms`), OR high-Q EQ ringing (`CSD > 290 μs`), OR `6.5 kHz` sibilance creep | Verify **Gate 7 (`gate7_wideband_phase_coherent_transients`)** passes with zero series all-pass on `1.0`, `Q <= 1.8`, `HFret >= 98.5%`, and keep `6.5 kHz` strictly neutral while preserving clean `12–16 kHz` air (`--style apex_tactile` / `apex_neutral`). |
 

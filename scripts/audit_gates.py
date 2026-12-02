@@ -144,7 +144,7 @@ def run_6gate_verification(
         vals_13.append(v)
     max_250_16k_written = round(float(max(abs(v) for v in vals_13[2:])), 3) if len(vals_13) > 2 else 0.0
     max_1k_16k_written = round(float(max(abs(v) for v in vals_13[5:])), 3) if len(vals_13) > 5 else 0.0
-    # 魔鬼级 43 段 1/6-Oct ERB 窄带居中硬门禁（根治 1/3-Oct Goodhart 假象导致的男声偏左/偏右！）
+    # 魔鬼级连续滑窗 1/6-Oct (每 1/24-Oct 步进，杜绝固定网格 Goodhart 盲区！) + 逐音符 1/24-Oct + 哈斯 0-20ms 核验！
     vals_6: list[float] = []
     male_6: list[float] = []
     for a, b in zip(EDGES_6[:-1], EDGES_6[1:]):
@@ -157,11 +157,34 @@ def run_6gate_verification(
             male_6.append(v)
     max_43_1_6oct_written = round(float(max(abs(v) for v in vals_6)), 4) if vals_6 else 0.0
     male_1_6oct_written = round(float(max(abs(v) for v in male_6)), 4) if male_6 else 0.0
+
+    pLw_all, pRw_all = np.abs(fL) ** 2, np.abs(fR) ** 2
+    fg_slide = 100.0 * (2.0 ** (np.arange(0, 175) / 24.0))
+    fg_slide = fg_slide[fg_slide <= min(15500.0, fs * 0.44)]
+    ctr_slide_16 = round(float(max(
+        abs(10.0 * math.log10(float(np.sum(pLw_all[(F >= fc / (2 ** (1 / 12))) & (F <= fc * (2 ** (1 / 12)))])) / max(float(np.sum(pRw_all[(F >= fc / (2 ** (1 / 12))) & (F <= fc * (2 ** (1 / 12)))])), 1e-30)))
+        for fc in fg_slide
+    )), 5)
+    ctr_note_24 = round(float(max(
+        abs(10.0 * math.log10(float(np.sum(pLw_all[(F >= fc / (2 ** (1 / 48))) & (F <= fc * (2 ** (1 / 48)))])) / max(float(np.sum(pRw_all[(F >= fc / (2 ** (1 / 48))) & (F <= fc * (2 ** (1 / 48)))])), 1e-30)))
+        for fc in fg_slide if 130.0 <= fc <= 3600.0
+    )), 5)
+    hL_w_tmp = firs["LL"] + firs["RL"]
+    hR_w_tmp = firs["LR"] + firs["RR"]
+    pk_tmp = int(np.argmax(np.abs(hL_w_tmp)))
+    sos_hv = butter(4, [200.0 / (fs / 2.0), 2500.0 / (fs / 2.0)], btype="bandpass", output="sos")
+    vL_w, vR_w = sosfilt(sos_hv, hL_w_tmp), sosfilt(sos_hv, hR_w_tmp)
+    haas_0_20_written = round(float(max(
+        abs(10.0 * math.log10(max(float(np.sum(vL_w[pk_tmp + int(a * fs / 1000) : pk_tmp + int(b * fs / 1000)] ** 2)), 1e-30) / max(float(np.sum(vR_w[pk_tmp + int(a * fs / 1000) : pk_tmp + int(b * fs / 1000)] ** 2)), 1e-30)))
+        for a, b in [(0, 1.5), (1.5, 3.5), (3.5, 6.0), (6.0, 10.0), (10.0, 20.0)]
+    )), 5)
+
     g4_pass = (
-        (max_1k_16k_written <= 0.15)
-        and (max_250_16k_written <= 0.25)
-        and (male_1_6oct_written <= 0.35)
-        and (max_43_1_6oct_written <= 1.25)
+        (max_1k_16k_written <= 0.05)
+        and (max_250_16k_written <= 0.05)
+        and (ctr_slide_16 <= 0.05)
+        and (ctr_note_24 <= 0.05)
+        and (haas_0_20_written <= 0.05)
     )
 
     # Gate 5: 双耳 0.0 us 绝对居中 + 前振铃 (< -150 dB) + 双音 IMD (< -180 dBc)
@@ -246,6 +269,9 @@ def run_6gate_verification(
         "written_fir_max_1k_16k_ild_db": max_1k_16k_written,
         "written_fir_43band_1_6oct_max_ild_db": max_43_1_6oct_written,
         "written_fir_male_140_500hz_1_6oct_max_ild_db": male_1_6oct_written,
+        "written_fir_100_16k_sliding_1_6oct_max_db": ctr_slide_16,
+        "written_fir_130_3k6_per_note_1_24oct_max_db": ctr_note_24,
+        "written_fir_vocal_haas_0_20ms_max_db": haas_0_20_written,
         "written_fir_e02_direct_pct": e02_w,
         "written_fir_body_200_1k_lag_L_ms": lag_pbLw,
         "written_fir_body_200_1k_lag_R_ms": lag_pbRw,

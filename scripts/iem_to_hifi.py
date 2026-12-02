@@ -167,8 +167,8 @@ def cmd_run(args: argparse.Namespace) -> None:
         flush=True,
     )
 
-    # 3. 联动目标耳机 EQ 频响权重 |Heq|^2 的 ZeroDelay-Orthogonal 零全通 2×2 大耳空间帕累托爬坡 + 双网格激光居中
-    print(f"  [3/5] ZeroDelay-Orthogonal 零全通 EQ×2×2 联动爬坡 + 6 阶 1020 Hz 锁芯空间合成 (spatial={args.spatial})...", flush=True)
+    # 3. 纯数学 MirrorLock Side-Orthogonal 2×2 大耳三维声场（中置逐音符 0.000 dB 零偏 × 侧场独立正交三维扩展）
+    print(f"  [3/5] MirrorLock Side-Orthogonal 0.000 dB 零偏 2×2 声场合成 (spatial={args.spatial})...", flush=True)
     M_LL, M_RL, M_LR, M_RR, sp_res = build_apex_2x2_spatial(
         fs=fs,
         nfft=nfft,
@@ -176,11 +176,10 @@ def cmd_run(args: argparse.Namespace) -> None:
         eq_final_F=eq_res["eq_final_F"],
     )
     print(
-        f"        ✓ ChestASW={sp_res['chest_180_650hz_ASW_pct']:.2f}% | MidASW={sp_res['mid_500_2000hz_ASW_pct']:.2f}% | "
-        f"AirASW={sp_res['air_5k_13k5_ASW_pct']:.2f}% | IPD={sp_res['pan0p5_mid_IPD_deg']:.1f}° | "
+        f"        ✓ SideChest={sp_res['chest_180_650hz_ASW_pct']:.1f}% | SideMid={sp_res['mid_500_2000hz_ASW_pct']:.1f}% | "
+        f"SideAir={sp_res['air_5k_13k5_ASW_pct']:.1f}% | Width={sp_res.get('side_stereo_width_boost_db', 0):+.2f}dB | "
         f"VCore={sp_res['vocal_core_1k_3k6_IACC']:.4f} | AzStd={sp_res['azimuth_13pan_ild_std_db']:.3f}dB | "
-        f"T20={sp_res['e2e_lowmid_t20_ms']:.2f}ms | HFret={sp_res['e2e_hf_onset_retention_pct']:.2f}% | "
-        f"13段max={sp_res['max_13band_1_3oct_ild_db']:.3f}dB",
+        f"中置滑窗/逐音符/哈斯={sp_res.get('center_100_16k_sliding_1_6oct_max_db', 0):.4f}/{sp_res.get('center_130_3k6_per_note_1_24oct_max_db', 0):.4f}/{sp_res.get('center_vocal_haas_0_20ms_max_db', 0):.4f}dB",
         flush=True,
     )
 
@@ -226,7 +225,7 @@ def cmd_run(args: argparse.Namespace) -> None:
     )
 
     audit_obj: dict[str, Any] = {
-        "tool": "iem=>hifi (iem-to-hifi v1.2.0 ZeroDelay-Orthogonal)",
+        "tool": "iem=>hifi (iem-to-hifi v1.3.0 MirrorLock Side-Orthogonal)",
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "elapsed_seconds": round(time.time() - t0, 2),
         "iem_name": iem_name,
@@ -253,7 +252,7 @@ def cmd_run(args: argparse.Namespace) -> None:
     audit_p = out_dir / "iem_to_hifi_full_audit.json"
     audit_p.write_text(json.dumps(audit_obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    print(f"\n✅ iem=>hifi v1.2.0 全链路调教与七道硬门禁完成！(耗时 {time.time() - t0:.1f}s)", flush=True)
+    print(f"\n✅ iem=>hifi v1.3.0 MirrorLock 全链路调教与七道硬门禁完成！(耗时 {time.time() - t0:.1f}s)", flush=True)
     print(f"   • 完整审计报告 : {audit_p}", flush=True)
     print(f"   • 4K 复核全景图: {png_path}", flush=True)
     print(f"   • CamillaDSP   : {exported['camilladsp_yaml']}", flush=True)

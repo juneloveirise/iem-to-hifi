@@ -81,21 +81,39 @@ def render_4k_showcase(
 
     # ===== 面板 3：大耳三维体积 × 激光锁芯 × 极速收束核心声学画像 =====
     ax3 = axes[1, 0]
-    cats = ["胸腔弥散\nChestASW%", "中频体积\nMidASW%", "高频空气\nAirASW%×3", "人声锁芯\nVCore×15", "低中收束\nT20 (ms)"]
-    vals3 = [
-        sp_res["chest_180_650hz_ASW_pct"],
-        sp_res["mid_500_2000hz_ASW_pct"],
-        sp_res["air_5k_13k5_ASW_pct"] * 3.0,
-        sp_res["vocal_core_1k_3k6_IACC"] * 15.0,
-        sp_res["e2e_lowmid_t20_ms"],
-    ]
-    txts3 = [
-        f"{sp_res['chest_180_650hz_ASW_pct']:.1f}%",
-        f"{sp_res['mid_500_2000hz_ASW_pct']:.1f}%",
-        f"{sp_res['air_5k_13k5_ASW_pct']:.1f}%",
-        f"{sp_res['vocal_core_1k_3k6_IACC']:.3f}",
-        f"{sp_res['e2e_lowmid_t20_ms']:.2f}ms",
-    ]
+    w_boost = float(sp_res.get("side_stereo_width_boost_db", 0.0))
+    if w_boost > 0.05:
+        cats = ["侧场宽度\nWidth×8", "侧场中频\nSideMid%", "侧场空气\nSideAir%×3", "人声锁芯\nVCore×15", "低中收束\nT20 (ms)"]
+        vals3 = [
+            w_boost * 8.0,
+            sp_res["mid_500_2000hz_ASW_pct"],
+            sp_res["air_5k_13k5_ASW_pct"] * 3.0,
+            sp_res["vocal_core_1k_3k6_IACC"] * 15.0,
+            sp_res["e2e_lowmid_t20_ms"],
+        ]
+        txts3 = [
+            f"+{w_boost:.2f}dB",
+            f"{sp_res['mid_500_2000hz_ASW_pct']:.1f}%",
+            f"{sp_res['air_5k_13k5_ASW_pct']:.1f}%",
+            f"{sp_res['vocal_core_1k_3k6_IACC']:.3f}",
+            f"{sp_res['e2e_lowmid_t20_ms']:.2f}ms",
+        ]
+    else:
+        cats = ["胸腔弥散\nChestASW%", "中频体积\nMidASW%", "高频空气\nAirASW%×3", "人声锁芯\nVCore×15", "低中收束\nT20 (ms)"]
+        vals3 = [
+            sp_res["chest_180_650hz_ASW_pct"],
+            sp_res["mid_500_2000hz_ASW_pct"],
+            sp_res["air_5k_13k5_ASW_pct"] * 3.0,
+            sp_res["vocal_core_1k_3k6_IACC"] * 15.0,
+            sp_res["e2e_lowmid_t20_ms"],
+        ]
+        txts3 = [
+            f"{sp_res['chest_180_650hz_ASW_pct']:.1f}%",
+            f"{sp_res['mid_500_2000hz_ASW_pct']:.1f}%",
+            f"{sp_res['air_5k_13k5_ASW_pct']:.1f}%",
+            f"{sp_res['vocal_core_1k_3k6_IACC']:.3f}",
+            f"{sp_res['e2e_lowmid_t20_ms']:.2f}ms",
+        ]
     cols3 = ["#00d4ff", "#2ec4b6", "#72efdd", "#ffca3a", "#ff9f1c"]
     x3 = np.arange(len(cats))
     bars = ax3.bar(x3, vals3, width=0.52, color=cols3, alpha=0.92)
@@ -106,8 +124,8 @@ def render_4k_showcase(
     ax3.set_ylim(0, max(vals3) * 1.28)
     ax3.set_ylabel("Spatial / Lock / Speed Profile", color="#e6edf5", fontsize=10)
     ax3.set_title(
-        f"③ 6 阶 1020 Hz 外科锁芯 2×2 声场：大耳三维体积 × 闪电收束（IPD {sp_res['pan0p5_mid_IPD_deg']:.1f}°）",
-        color="#ffffff", fontsize=11.4, fontweight="bold", pad=9,
+        f"③ MirrorLock 零偏侧场正交 2×2：三维体积 × 激光锁芯 × 极速收束（AzStd {sp_res['azimuth_13pan_ild_std_db']:.3f} dB）",
+        color="#ffffff", fontsize=11.2, fontweight="bold", pad=9,
     )
 
     # ===== 面板 4：电学 EQ × 超低 Q 硬件 PEQ 拟合 × 七道硬门禁全绿总账 =====
@@ -136,23 +154,24 @@ def render_4k_showcase(
     lag_l = gate_res.get("written_fir_body_200_1k_lag_L_ms", 0.0)
     lag_r = gate_res.get("written_fir_body_200_1k_lag_R_ms", 0.0)
     split_ms = gate_res.get("written_fir_vocal_240_4500_lr_split_ms", 0.0)
-    m16 = gate_res.get("written_fir_male_140_500hz_1_6oct_max_ild_db", 0.0)
+    s24 = gate_res.get("written_fir_130_3k6_per_note_1_24oct_max_db", 0.0)
+    haas = gate_res.get("written_fir_vocal_haas_0_20ms_max_db", 0.0)
     box = (
-        f"iem=>hifi v1.2.0 7-Gate ZeroDelay-Orthogonal Signoff [{g_ok}]:\n"
+        f"iem=>hifi v1.3.0 7-Gate MirrorLock Signoff [{g_ok}]:\n"
         f"• Gate-7 Coherent : E(0.2ms) {e02:.2f}% | 200-1k Lag {lag_l:.2f}/{lag_r:.2f}ms | Split {split_ms:.3f}ms | CSD {tm['csd_t30_hf_us']:.1f}us\n"
+        f"• Zero-Shift Lock : Per-Note 1/24 {s24:.4f}dB | Haas 0-20ms {haas:.4f}dB | AzStd {sp_res['azimuth_13pan_ild_std_db']:.3f}dB | Comb 0.000dB\n"
         f"• 5000-Ear Mask   : HiSMR {he['smr_treble_8k_16k2_mean_db']:.3f}dB (P10 {he['smr_treble_8k_16k2_p10_db']:.3f}) | Sib {he['true_sibilance_p95_db']:+.2f}dB | GD60 {tm['gd_60hz_ms']:.2f}ms\n"
-        f"• Center & Image  : Male1/6 {m16:.3f}dB | AzStd {sp_res['azimuth_13pan_ild_std_db']:.3f}dB | HardPanSym {sp_res['hardpan_100_630hz_sym_db']:+.3f}dB | Comb 0.000dB\n"
         f"• Safety & Power  : Preamp {gate_res['preamp_db']:+.2f}dB (Margin +{gate_res['worst_case_margin_db']:.2f}dB) | 8xTP {gate_res['worst_adversarial_8x_dbtp']:+.2f}dBTP | IMD {gate_res['worst_twotone_imd_dbc']:.1f}dBc"
     )
     ax4.text(
-        0.02, 0.97, box, transform=ax4.transAxes, va="top", ha="left", fontsize=7.5, color="#e6edf5",
+        0.02, 0.97, box, transform=ax4.transAxes, va="top", ha="left", fontsize=7.4, color="#e6edf5",
         bbox=dict(boxstyle="round,pad=0.4", facecolor="#10141c", edgecolor="#30394a", alpha=0.94),
     )
     ax4.set_title("④ 电学 EQ × 专属超低 Q 硬件 PEQ × 七道硬门禁审计总账", color="#ffffff", fontsize=11.4, fontweight="bold", pad=9)
     ax4.legend(loc="lower right", fontsize=8.0, facecolor="#10141c", edgecolor="#30394a", labelcolor="#e6edf5")
 
     fig.suptitle(
-        f"iem=>hifi v1.2.0 · {iem_name} ({style}) ZeroDelay-Orthogonal × 2×2 Headstage 4K Verification Showcase",
+        f"iem=>hifi v1.3.0 · {iem_name} ({style}) MirrorLock Side-Orthogonal × 2×2 Headstage 4K Showcase",
         color="#ffffff", fontsize=14.4, fontweight="bold", y=0.985,
     )
     plt.tight_layout(rect=[0, 0, 1, 0.96])
