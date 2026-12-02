@@ -110,7 +110,7 @@ def render_4k_showcase(
         color="#ffffff", fontsize=11.4, fontweight="bold", pad=9,
     )
 
-    # ===== 面板 4：电学 EQ × 超低 Q 硬件 PEQ 拟合 × 六道硬门禁全绿总账 =====
+    # ===== 面板 4：电学 EQ × 超低 Q 硬件 PEQ 拟合 × 七道硬门禁全绿总账 =====
     ax4 = axes[1, 1]
     fp = np.geomspace(22.0, min(18500.0, float(F[-1]) * 0.44), 600)
     eq_p = np.interp(fp, F, eq_res["eq_final_F"])
@@ -130,24 +130,30 @@ def render_4k_showcase(
 
     tm = eq_res["transients"]
     he = eq_res["holdout_ears_final"]
-    g_ok = "ALL 6 GATES PASS" if gate_res["all_6_gates_passed"] else "CHECK FAILED GATES"
+    all_ok = gate_res.get("all_7_gates_passed", gate_res["all_6_gates_passed"])
+    g_ok = "ALL 7 GATES PASS" if all_ok else "CHECK FAILED GATES"
+    e02 = gate_res.get("written_fir_e02_direct_pct", 0.0)
+    lag_l = gate_res.get("written_fir_body_200_1k_lag_L_ms", 0.0)
+    lag_r = gate_res.get("written_fir_body_200_1k_lag_R_ms", 0.0)
+    split_ms = gate_res.get("written_fir_vocal_240_4500_lr_split_ms", 0.0)
+    m16 = gate_res.get("written_fir_male_140_500hz_1_6oct_max_ild_db", 0.0)
     box = (
-        f"iem=>hifi 6-Gate Deterministic Signoff [{g_ok}]:\n"
-        f"• Transients : CSD {tm['csd_t30_hf_us']:.1f}us | GDstd {tm['overtone_gd_std_4k_16k_us']:.2f}us | GD60 {tm['gd_60hz_ms']:.2f}ms | HFret {sp_res['e2e_hf_onset_retention_pct']:.1f}%\n"
-        f"• 5000-Ear   : HiSMR {he['smr_treble_8k_16k2_mean_db']:.3f}dB (P10 {he['smr_treble_8k_16k2_p10_db']:.3f}) | Sib {he['true_sibilance_p95_db']:+.2f}dB\n"
-        f"• Precision  : AzStd {sp_res['azimuth_13pan_ild_std_db']:.3f}dB | HardPanSym {sp_res['hardpan_100_630hz_sym_db']:+.3f}dB | Comb 0.000dB\n"
-        f"• Safety     : Preamp {gate_res['preamp_db']:+.2f}dB | Margin +{gate_res['worst_case_margin_db']:.2f}dB | 8xTP {gate_res['worst_adversarial_8x_dbtp']:+.2f}dBTP | IMD {gate_res['worst_twotone_imd_dbc']:.1f}dBc"
+        f"iem=>hifi v1.2.0 7-Gate ZeroDelay-Orthogonal Signoff [{g_ok}]:\n"
+        f"• Gate-7 Coherent : E(0.2ms) {e02:.2f}% | 200-1k Lag {lag_l:.2f}/{lag_r:.2f}ms | Split {split_ms:.3f}ms | CSD {tm['csd_t30_hf_us']:.1f}us\n"
+        f"• 5000-Ear Mask   : HiSMR {he['smr_treble_8k_16k2_mean_db']:.3f}dB (P10 {he['smr_treble_8k_16k2_p10_db']:.3f}) | Sib {he['true_sibilance_p95_db']:+.2f}dB | GD60 {tm['gd_60hz_ms']:.2f}ms\n"
+        f"• Center & Image  : Male1/6 {m16:.3f}dB | AzStd {sp_res['azimuth_13pan_ild_std_db']:.3f}dB | HardPanSym {sp_res['hardpan_100_630hz_sym_db']:+.3f}dB | Comb 0.000dB\n"
+        f"• Safety & Power  : Preamp {gate_res['preamp_db']:+.2f}dB (Margin +{gate_res['worst_case_margin_db']:.2f}dB) | 8xTP {gate_res['worst_adversarial_8x_dbtp']:+.2f}dBTP | IMD {gate_res['worst_twotone_imd_dbc']:.1f}dBc"
     )
     ax4.text(
-        0.02, 0.97, box, transform=ax4.transAxes, va="top", ha="left", fontsize=7.8, color="#e6edf5",
+        0.02, 0.97, box, transform=ax4.transAxes, va="top", ha="left", fontsize=7.5, color="#e6edf5",
         bbox=dict(boxstyle="round,pad=0.4", facecolor="#10141c", edgecolor="#30394a", alpha=0.94),
     )
-    ax4.set_title("④ 电学 EQ × 专属超低 Q 硬件 PEQ × 六道硬门禁审计总账", color="#ffffff", fontsize=11.4, fontweight="bold", pad=9)
+    ax4.set_title("④ 电学 EQ × 专属超低 Q 硬件 PEQ × 七道硬门禁审计总账", color="#ffffff", fontsize=11.4, fontweight="bold", pad=9)
     ax4.legend(loc="lower right", fontsize=8.0, facecolor="#10141c", edgecolor="#30394a", labelcolor="#e6edf5")
 
     fig.suptitle(
-        f"iem=>hifi · {iem_name} ({style}) Native-Sovereign × 2×2 Headstage 4K Verification Showcase",
-        color="#ffffff", fontsize=14.6, fontweight="bold", y=0.985,
+        f"iem=>hifi v1.2.0 · {iem_name} ({style}) ZeroDelay-Orthogonal × 2×2 Headstage 4K Verification Showcase",
+        color="#ffffff", fontsize=14.4, fontweight="bold", y=0.985,
     )
     plt.tight_layout(rect=[0, 0, 1, 0.96])
     out_png.parent.mkdir(parents=True, exist_ok=True)

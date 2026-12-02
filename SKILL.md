@@ -7,10 +7,10 @@ description: >-
   sample rate, fetches multi-rig FR measurements (Squiglink 5128/711, Hangout
   indices, or structured manual fallback URLs / local .txt/.csv/HuiHiFi .json
   upload), diagnoses the specific IEM's tonal flaws, iteratively optimizes
-  Native-Sovereign low-Q transients + 5,000-ear cochlear unmasking + EQ-coupled
-  6th-order 1020 Hz vocal-locked 2x2 over-ear headstage to the Pareto physical
-  frontier, verifies 6 deterministic safety gates, deploys live with instant
-  dry/wet A/B switching, and iterates from listening feedback.
+  Native-Sovereign low-Q transients + 5,000-ear cochlear unmasking + ZeroDelay-Orthogonal
+  EQ-coupled 6th-order 1020 Hz vocal-locked 2x2 over-ear headstage (zero series all-pass)
+  to the Pareto physical frontier, verifies 7 deterministic safety & transient gates,
+  deploys live with instant dry/wet A/B switching, and iterates from listening feedback.
 ---
 
 # `iem=>hifi` — Universal IEM → Hi-Fi Methodology & Zero-Friction Live Skill
@@ -29,8 +29,9 @@ Target scenario: a user plugs **any regular IEM** directly into a **MacBook (3.5
 3. **Clear Every Deployment Obstacle Automatically:**
    - Probe the host audio stack first (`probe`). Detect missing components (`camilladsp`, `BlackHole 16ch`, `SwitchAudioSource` on macOS; `EqualizerAPO` on Windows), provide exact one-click install commands (and install with user consent), match host sample rate (`--samplerate auto`), and load live with `deploy start` plus a gain-matched **Dry Bypass** profile for instant A/B comparison.
    - **Never silently change system volume.** Always tell the user the safe preamp attenuation so they can level-match when comparing.
-4. **Native-Sovereign Low-Q + 6-Gate Deterministic Signoff:**
-   - Reject high-Q brute-force Diffuse-Field inversion. Every generated profile MUST pass all 6 deterministic gates (`verification_6gates.all_6_gates_passed == true`: `≥ +1.50 dB` worst-case headroom, 6 adversarial `0 dBFS` `8×` true-peak tests `< -1.5 dBTP`, EQ-coupled 13-band 1/3-octave written-FIR laser centering, `0.0 μs` ITD, `< -150 dB` pre-ringing, `< -180 dBc` two-tone IMD) and visual inspection of the 4K showcase PNG before live deployment.
+4. **Native-Sovereign Low-Q + Zero-All-Pass Direct Path + 7-Gate Deterministic Signoff (`v1.2.0`):**
+   - Reject high-Q brute-force Diffuse-Field inversion AND **permanently ban series all-pass filters on the direct `1.0` path** (28-round impulse/envelope debug proved even a 1st-order series all-pass drags `200–1k` transients, splits multi-band arrivals, and wastes `-2.7 dB` headroom).
+   - Every generated profile MUST pass all 7 deterministic gates (`verification_6gates.all_7_gates_passed == true`: `≥ +1.50 dB` worst-case headroom, 6 adversarial `0 dBFS` `8×` true-peak tests `< -1.5 dBTP`, EQ-coupled 13-band `1/3-Oct` + male-vocal `140–500 Hz` `1/6-Oct` written-FIR laser centering, `0.0 μs` ITD, `< -150 dB` pre-ringing, `< -180 dBc` two-tone IMD, plus **Gate-7 wideband phase-coherent transient check**) and visual inspection of the 4K showcase PNG before live deployment.
 
 ---
 
@@ -62,7 +63,7 @@ python3 scripts/iem_to_hifi.py search "<User's IEM Name>"
     - Squiglink Global Directory: `https://squig.link/`
   - Invite the user to download/export a `.txt` / `.csv` / HuiHiFi `.json` file (or upload an existing measurement file) and supply it via `--local-fr`.
 
-### Step 3 — Adaptive IEM Diagnosis, Pareto Iteration & 6-Gate Verification
+### Step 3 — Adaptive IEM Diagnosis, Pareto Iteration & 7-Gate Verification
 Run the full adaptive pipeline (auto-matching host sample rate and playback device):
 ```bash
 # Auto-fetched curve(s):
@@ -84,10 +85,10 @@ python3 scripts/iem_to_hifi.py run \
 ```
 Verify before deploying:
 1. Open `outputs/<iem_slug>/iem_to_hifi_full_audit.json` and confirm:
-   - `verification_6gates.all_6_gates_passed == true`
+   - `verification_6gates.all_7_gates_passed == true` (including `gate7_wideband_phase_coherent_transients`)
    - Inspect `iem_diagnosis` (confirm the EQ addressed the IEM's real measured flaws, not blindly copied another IEM)
-   - Inspect `spatial_2x2.pareto_climb_trace` (confirm the spatial engine stopped at the all-green Pareto knee before the `+1.8 dB` overpush cliff)
-   - Confirm written-FIR `written_fir_max_250_16k_ild_db <= 0.15` (and all 13 bands balanced)
+   - Inspect `spatial_2x2.pareto_climb_trace` (confirm the spatial engine stopped at the all-green Pareto knee before the overpush cliff)
+   - Confirm written-FIR `written_fir_max_250_16k_ild_db <= 0.15`, `written_fir_male_140_500hz_1_6oct_max_ild_db <= 0.30`, and `written_fir_vocal_240_4500_lr_split_ms <= 0.35`
 2. Visually inspect `outputs/<iem_slug>/<iem_slug>_<style>_4k_showcase.png`.
 
 ### Step 4 — One-Click Live Deployment & Instant Dry/Wet A/B Comparison
@@ -124,16 +125,16 @@ Once verified (and host dependencies from Step 1 are ready), load it live direct
 
 ## Step 5 — Auditory Feedback Iterative Refinement Loop (Master Tuning Playbook)
 
-**A true AI acoustic engineer does not stop after the first run.** After the user auditions live, diagnose any subjective feedback using this exact physical cause-and-effect map and re-iterate (re-running all 6 gates on every round):
+**A true AI acoustic engineer does not stop after the first run.** After the user auditions live, diagnose any subjective feedback using this exact physical cause-and-effect map and re-iterate (re-running all 7 gates on every round):
 
 | User Listening Feedback | Physical Root Cause | Exact Adjustment Method |
 | :--- | :--- | :--- |
-| **"Bass hits hard, but feels slightly slow / loose"** | Low-frequency group delay (`GD60`) too high or low-mid spatial tail (`E2E_LM_T20`) > 7.5 ms | Keep 100% pure minimum-phase EQ (zero all-pass); reduce `120–170 Hz` mud by `-0.5 to -1.0 dB`; tighten velvet decay `tau` on bands 0–2 (`<= 2.2 ms`) so `GD60 < 0.5 ms` & `E2E_LM_T20 < 6.5 ms`. |
-| **"Soundstage / over-ear body still feels too small"** | Insufficient `180–2000 Hz` binaural decorrelation (`ChestASW` / `MidASW`) | Use `--spatial apex_full`; verify `ChestASW >= 13%`, `MidASW >= 12%`, `IPD >= 25°`; **never** push past the Pareto cliff where `VCoreIACC < 0.94` or `AzStd > 0.92 dB`. |
-| **"Vocals feel unfocused / drifting or too close to my face"** | Diffuse energy leaking into `1–3.6 kHz` vocal core, OR `1.4–2.4 kHz` forwardness | Enforce the 6th-order `1020 Hz` steep low-pass wall (`VCoreIACC >= 0.955`) and dip `1.5–1.8 kHz` gently (`-0.4 to -0.8 dB`, low Q) to step vocals naturally into the stage with instruments. |
-| **"Center image tilts slightly Left/Right (~0.2–0.5 dB) or specific male vocals shift right/left"** | **1/3-Oct Goodhart trap**: short-delay low-mid velvet (`185–1020 Hz`) cancels out in 1/3-Oct averages while creating `±4–5 dB` narrowband `1/6-Oct` ERB comb swings that pull individual vocal fundamentals sideways | Eliminate heavy low-mid velvet; use `v1.1` **3-stage symmetric nested zero-bias all-pass decorrelation** (`|AP_L| ≡ |AP_R| ≡ 1.000`, `140–500 Hz` 1/6-Oct max `≤ 0.03 dB`, mean phase `±3°`) + enforce the **43-band 1/6-Oct hard gate (`male ≤ 0.15 dB`, `all 43 ≤ 0.60 dB`)**. |
-| **"Specific bass notes feel boomy / fatiguing over long sessions (even without obvious midrange masking)"** | Sub-bass (`25–75 Hz`) stacked > `+5 dB` above 5128 DF `-1 dB/oct` AND/OR `+1.5–2.5 dB` single-ear spatial resonance peaks in `160–350 Hz` | Trim `45 Hz` low shelf gently (`-1.5 to -2.0 dB`, keep `GD60 < 0.8 ms`), flatten `250–320 Hz` upper-bass hump, and use `v1.1` nested all-pass spatialization (`single-ear peak ≤ +0.35 dB` vs `+2.7 dB` with velvet). |
-| **"Treble lacks electrostatic snap OR sounds slightly sharp/sibilant"** | High-Q ringing (`CSD > 290 μs`), `6.4–7.5 kHz` true sibilance peak, or `711` `8 kHz` coupler over-correction | Enforce `Q <= 1.8`, verify `HFret >= 98.5%` (keep crossfeed rolled off above `4.8 kHz`), trim `6.5–7.2 kHz` gently if sibilant, or switch `--style apex_warm` / `apex_neutral`. |
+| **"Bass hits hard, but feels slightly slow / loose"** | Low-frequency group delay (`GD60`) too high or low-mid spatial tail (`E2E_LM_T20`) > 8.5 ms | Keep 100% pure minimum-phase EQ + pure `1.0` zero-all-pass direct path; reduce `120–170 Hz` mud by `-0.5 to -1.0 dB`; tighten orthogonal velvet tail so `GD60 < 0.5 ms` & `E2E_LM_T20 <= 8.0 ms`. |
+| **"Soundstage / over-ear body still feels too small"** | Insufficient `180–2000 Hz` binaural decorrelation (`ChestASW` / `MidASW`) | Use `--spatial apex_full`; verify `ChestASW` & `IPD` at the all-green L2 Pareto knee; **never** add series all-pass or push past the Pareto cliff where `VCoreIACC < 0.94`, `AzStd > 1.05 dB`, or `1/24-Oct` comb notches bloat headroom. |
+| **"Vocals feel unfocused / drifting or too close to my face"** | Diffuse energy leaking into `1–3.6 kHz` vocal core, OR `1.4–2.4 kHz` forwardness | Enforce the 6th-order `1020 Hz` steep low-pass wall (`VCoreIACC >= 0.975`) and dip `1.5–1.8 kHz` gently (`-0.4 to -0.8 dB`, low Q) to step vocals naturally into the stage with instruments. |
+| **"Center image tilts slightly Left/Right (~0.2–0.5 dB) or specific male vocals shift right/left"** | **1/3-Oct Goodhart trap**: unoptimized low-mid velvet cancels out in wide 1/3-Oct averages while hiding `±4–5 dB` narrowband `1/6-Oct` ERB swings that pull individual vocal fundamentals sideways | Use `v1.2` **ZeroDelay-Orthogonal smooth LogSumExp multi-lag sparse velvet** (capped side-branch `|E| ≤ 0.55`, dual-grid `1/6-Oct` + `1/3-Oct` EQ-coupled centering: male `140–500 Hz ≤ 0.25 dB`, mean male phase `±1°`) — **never** resort to series all-pass on the direct `1.0` path! |
+| **"Specific bass notes feel boomy / fatiguing over long sessions (even without obvious midrange masking)"** | Sub-bass (`25–75 Hz`) stacked > `+5 dB` above 5128 DF `-1 dB/oct` AND/OR `+1.5–2.5 dB` single-ear spatial resonance peaks in `160–350 Hz` | Trim `45 Hz` low shelf gently (`-1.5 to -2.0 dB`, keep `GD60 < 0.8 ms`), flatten `250–320 Hz` upper-bass hump, and cap single-ear spatial magnitude peaks (`|E| ≤ 0.55`, `ear_1/6_peak ≤ +0.55 dB`). |
+| **"Electrostatic snap / micro-transients feel blunted or smeared"** | Series all-pass phase dispersion on the direct `1.0` path (`E(0.2ms) < 98%`, `200–1k` lag `> 1.5 ms`, or `240 Hz + 4.5 kHz` split `> 0.35 ms`), OR high-Q EQ ringing (`CSD > 290 μs`), OR `6.5 kHz` sibilance creep | Verify **Gate 7 (`gate7_wideband_phase_coherent_transients`)** passes with zero series all-pass on `1.0`, `Q <= 1.8`, `HFret >= 98.5%`, and keep `6.5 kHz` strictly neutral while preserving clean `12–16 kHz` air (`--style apex_tactile` / `apex_neutral`). |
 
 ## Reference Documentation
 - Acoustic philosophy & documented Pareto cliffs: [acoustic_philosophy.md](./references/acoustic_philosophy.md)

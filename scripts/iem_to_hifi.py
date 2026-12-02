@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""iem=>hifi 统一命令行入口：任意 IEM 频响检索 → 原生顺应低 Q 瞬态优化 → 2×2 大耳激光锁芯声场 → 六道硬门禁 → 全平台导出。
+"""iem=>hifi 统一命令行入口：任意 IEM 频响检索 → 原生顺应低 Q 瞬态优化 → ZeroDelay-Orthogonal 2×2 大耳激光锁芯声场 → 七道硬门禁 → 全平台导出。
 
 使用示例：
   # 1. 搜索耳塞在全网 5128 / 711 / Hangout 测台的覆盖情况
   python3 scripts/iem_to_hifi.py search "Moondrop Blessing 3"
 
-  # 2. 全自动一键跑完：拉取曲线 → 优化 → 2×2 声场 → 六门禁 → 导出全平台文件与 4K 复核图
+  # 2. 全自动一键跑完：拉取曲线 → 优化 → ZeroDelay-Orthogonal 2×2 声场 → 七门禁 → 导出全平台文件与 4K 复核图
   python3 scripts/iem_to_hifi.py run --iem "Moondrop Blessing 3" --out ./outputs/blessing3
 
   # 3. 冷门/新款耳塞或优先使用 HuiHiFi / Hangout 手动下载文件兜底导入
@@ -167,8 +167,8 @@ def cmd_run(args: argparse.Namespace) -> None:
         flush=True,
     )
 
-    # 3. 联动目标耳机 EQ 频响权重 |Heq|^2 的纯数学 2×2 大耳空间帕累托爬坡 + 13 段精确归零
-    print(f"  [3/5] 端到端 EQ×2×2 联动帕累托爬坡 + 6 阶 1020 Hz 锁芯空间合成 (spatial={args.spatial})...", flush=True)
+    # 3. 联动目标耳机 EQ 频响权重 |Heq|^2 的 ZeroDelay-Orthogonal 零全通 2×2 大耳空间帕累托爬坡 + 双网格激光居中
+    print(f"  [3/5] ZeroDelay-Orthogonal 零全通 EQ×2×2 联动爬坡 + 6 阶 1020 Hz 锁芯空间合成 (spatial={args.spatial})...", flush=True)
     M_LL, M_RL, M_LR, M_RR, sp_res = build_apex_2x2_spatial(
         fs=fs,
         nfft=nfft,
@@ -184,16 +184,20 @@ def cmd_run(args: argparse.Namespace) -> None:
         flush=True,
     )
 
-    # 4. 合成 2×2 64-bit 时域 FIR + 六道确定性硬门禁验收
-    print("  [4/5] 合成 2×2 卷积核并执行六道确定性硬门禁终审 (含 6 类 0 dBFS 对抗方波 8× 真峰值 + IMD)...", flush=True)
+    # 4. 合成 2×2 64-bit 时域 FIR + 七道确定性硬门禁验收（含 Gate-7 宽带齐步瞬态防全通退化硬锁）
+    print("  [4/5] 合成 2×2 卷积核并执行七道确定性硬门禁终审 (含 6 类 0 dBFS 对抗方波 8× 真峰值 + IMD + Gate-7 齐步瞬态)...", flush=True)
     firs = synthesize_2x2_firs(eq_res["eq_final_F"], M_LL, M_RL, M_LR, M_RR, fs=fs, nfft=nfft, taps=taps, anchor=anchor)
     preamp_db, margin_db = compute_safe_preamp_db(firs, min_margin_db=1.50)
     gate_res = run_6gate_verification(firs, preamp_db, margin_db, sp_res, tm, fs=fs, anchor=anchor)
+    all_ok = gate_res.get("all_7_gates_passed", gate_res["all_6_gates_passed"])
     print(
-        f"        ✓ 6-Gate={'ALL PASS' if gate_res['all_6_gates_passed'] else 'WARN'} | "
+        f"        ✓ 7-Gate={'ALL PASS' if all_ok else 'WARN'} | "
         f"Preamp={preamp_db:+.2f}dB (Margin +{margin_db:.2f}dB) | 8xTP={gate_res['worst_adversarial_8x_dbtp']:+.2f}dBTP | "
         f"前振铃={gate_res['e2e_prepeak_0p5ms_db']:.1f}dB | IMD={gate_res['worst_twotone_imd_dbc']:.1f}dBc | "
-        f"写盘 250–16k maxILD={gate_res['written_fir_max_250_16k_ild_db']:.3f}dB",
+        f"写盘 250–16k maxILD={gate_res['written_fir_max_250_16k_ild_db']:.3f}dB | "
+        f"E02={gate_res.get('written_fir_e02_direct_pct', 0):.2f}% | "
+        f"200–1k起音={gate_res.get('written_fir_body_200_1k_lag_L_ms', 0):.2f}/{gate_res.get('written_fir_body_200_1k_lag_R_ms', 0):.2f}ms | "
+        f"双频分裂={gate_res.get('written_fir_vocal_240_4500_lr_split_ms', 0):.3f}ms",
         flush=True,
     )
 
@@ -222,7 +226,7 @@ def cmd_run(args: argparse.Namespace) -> None:
     )
 
     audit_obj: dict[str, Any] = {
-        "tool": "iem=>hifi (iem-to-hifi v1.0.0)",
+        "tool": "iem=>hifi (iem-to-hifi v1.2.0 ZeroDelay-Orthogonal)",
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "elapsed_seconds": round(time.time() - t0, 2),
         "iem_name": iem_name,
@@ -249,13 +253,13 @@ def cmd_run(args: argparse.Namespace) -> None:
     audit_p = out_dir / "iem_to_hifi_full_audit.json"
     audit_p.write_text(json.dumps(audit_obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    print(f"\n✅ iem=>hifi 全链路调教与六道硬门禁完成！(耗时 {time.time() - t0:.1f}s)", flush=True)
+    print(f"\n✅ iem=>hifi v1.2.0 全链路调教与七道硬门禁完成！(耗时 {time.time() - t0:.1f}s)", flush=True)
     print(f"   • 完整审计报告 : {audit_p}", flush=True)
     print(f"   • 4K 复核全景图: {png_path}", flush=True)
     print(f"   • CamillaDSP   : {exported['camilladsp_yaml']}", flush=True)
     print(f"   • EqualizerAPO : {exported['equalizer_apo_config']}", flush=True)
     print(f"   • 硬件 PEQ TXT : {exported['hardware_peq_txt']}", flush=True)
-    if not gate_res["all_6_gates_passed"]:
+    if not all_ok:
         print("⚠️ 注意：有门禁项未全部通过，请检查审计 JSON 中 verification_6gates.gates 详情！", file=sys.stderr)
         raise SystemExit(1)
 
