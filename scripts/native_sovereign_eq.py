@@ -231,13 +231,13 @@ def build_apex_target_5128(f_eval: np.ndarray, style: str = "apex_tactile") -> n
     base = _load_target_csv("df_5128_minus1db_oct.csv", f_eval)
     lf = np.log2(f_eval)
 
-    # 扑面气浪（45 Hz 温和抬升） + 145 Hz 清晰去糊 + 295 Hz 实体胸腔 + 1.55 kHz 舞台自然退步 + 12.5 kHz 静电空气微光
+    # 扑面气浪（45 Hz 耐听弹性，避免久听轰头） + 145 Hz 清晰去糊 + 290 Hz 克制胸腔 + 1.55 kHz 舞台自然退步 + 12.5 kHz 静电空气微光
     if style == "apex_neutral":
-        sub_g, mud_g, chest_g, stage_g, air_g = 2.6, -1.0, 0.3, -0.5, 0.6
+        sub_g, mud_g, chest_g, stage_g, air_g = 1.6, -1.0, 0.0, -0.5, 0.6
     elif style == "apex_warm":
-        sub_g, mud_g, chest_g, stage_g, air_g = 4.2, -0.8, 0.9, -0.7, 0.3
-    else:  # apex_tactile (默认旗舰)
-        sub_g, mud_g, chest_g, stage_g, air_g = 3.8, -1.2, 0.5, -0.7, 1.0
+        sub_g, mud_g, chest_g, stage_g, air_g = 3.2, -0.8, 0.5, -0.7, 0.3
+    else:  # apex_tactile (默认旗舰 · v1.1 CleanBass 耐听版：久听不轰头且弹性十足)
+        sub_g, mud_g, chest_g, stage_g, air_g = 2.4, -1.2, 0.15, -0.7, 1.0
 
     shaping = (
         sub_g * quintic_step((115.0 - f_eval) / 75.0)

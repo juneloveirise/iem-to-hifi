@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "iem-to-hifi"
-version = "1.0.0"
+version = "1.1.0"
 description = "iem=>hifi: Universal Native-Sovereign IEM Acoustic Optimization, 2x2 Headstage Spatial Engine & 6-Gate Deterministic Verifier for Any AI Agent"
 readme = "README.md"
 license = {text = "MIT"}

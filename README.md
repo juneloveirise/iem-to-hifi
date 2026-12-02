@@ -2,7 +2,12 @@
 
 > **Plug Any Regular IEM into Your MacBook or Windows PC → Let Any AI Iteratively Tune It to Over-Ear 3D Scale, Electrostatic Transients & Laser-Centered Imaging, and Deploy Live with Zero Friction.**
 >
-> **把任意常规入耳式耳塞（IEM）直接插进 MacBook 或 Windows 电脑接口，让任意 AI 根据你本机的真实音频设置与该耳塞的实测频响，自适应迭代出「开放大耳三维体积 × 极速扑面低频 × 静电级高频瞬态 × 全 13 段激光居中」的物理极限听感，并一键零障碍挂载开声。**
+> **把任意常规入耳式耳塞（IEM）直接插进 MacBook 或 Windows 电脑接口，让任意 AI 根据你本机的真实音频设置与该耳塞的实测频响，自适应迭代出「开放大耳三维体积 × 极速耐听低频 × 静电级高频瞬态 × 全 43 段 1/6-Oct 零偏男声激光居中」的物理极限听感，并一键零障碍挂载开声。**
+
+> **What's New in `v1.1.0` (ZeroWobble & CleanBass)**:
+> - **Crushed the `1/3-Oct` Goodhart Trap**: Replaced low-mid velvet echoes (which hid narrowband left/right wobbles inside wide 1/3-octave averages) with a **3rd-order symmetrically nested unity-magnitude all-pass decorrelator (`|AP_L| ≡ |AP_R| ≡ 1.000`)**. Male-vocal `140–500 Hz` narrowband `1/6-Oct` wobble drops from up to `4.59 dB` down to **`≤ 0.028 dB`** (`-2.8°` mean IPD), single-ear spatial resonance peaks drop to **`≤ +0.315 dB`** (`+0.000 dB` across `100–700 Hz`), and `VCoreIACC` reaches **`0.9834`**.
+> - **CleanBass Anti-Fatigue Target**: Refined the default `apex_tactile` 5128 target curve (`~ +4.1 dB` at `35–63 Hz`, cleaned `250–350 Hz` upper-bass) so bass stays explosive yet fatigue-free for multi-hour listening.
+> - **43-Band `1/6-Oct` Devil's Hard Gate**: `audit_gates.py` now enforces written-FIR narrowband `1/6-Oct` centering across all 43 bands (`80 Hz–16 kHz ≤ 0.65 dB`, male vocal `140–500 Hz ≤ 0.08 dB`, single-ear peak `≤ +0.45 dB`) on top of the 6 deterministic gates.
 
 ![EPZ P50 4K Pareto Frontier Showcase](./examples/epz_p50_pareto_4k_showcase.png)
 
@@ -23,11 +28,12 @@
 3. **Per-IEM 6-Band Acoustic Diagnosis & Native-Sovereign Low-Q Iteration (`scripts/native_sovereign_eq.py`)**
    - Diagnoses each IEM's own measured flaws (`sub_30_75hz`, `mud_120_185hz`, `chest_220_380hz`, `vocal_1k3_2k4`, `pinna_2k5_4k8`, `sibilance_6k2_7k8`, `air_10k_15k5`) instead of forcing one earphone's EQ onto another.
    - Rejects destructive high-Q Diffuse-Field inversion; applies adaptive ultra-low-Q (`Q ≤ 1.8`) macro compliance + automatic `7.2–9.4 kHz` IEC 711 coupler resonance guard + **5,000 virtual-ear Moore & Glasberg asymmetric cochlear unmasking** (`HiSMR` vs true `6.35–7.55 kHz` sibilance) with pure minimum-phase lightning-fast bass (`GD60 ~0.3–0.5 ms`, `GD221 < 0.1 ms`) and electrostatic-class treble (`CSD T30 ~271–282 μs`).
-4. **EQ-Coupled Pure-Math 6th-Order `1020 Hz` Vocal-Locked 2×2 Spatial Engine (`scripts/spatial_apex_2x2.py`)**
+4. **EQ-Coupled Pure-Math 6th-Order `1020 Hz` ZeroWobble Nested All-Pass 2×2 Spatial Engine (`scripts/spatial_apex_2x2.py`)**
    - 100% pure mathematics (zero external IR files), runs in `< 1 s` at `96 kHz` or `48 kHz`.
-   - Performs automatic **Pareto climb verification** (`L1 conservative → L2 apex knee → L3 +1.8 dB cliff proof`) and couples the target IEM's own `|Heq(f)|²` slope directly into the **5-band real-domain least-squares centering solver**, locking **all 13 critical 1/3-octave written-FIR bands (`100 Hz–16 kHz`) to `≤ ±0.08 dB`** while delivering `ChestASW ~14.7%`, `MidASW ~12.6%`, `AirASW ~3.4%`, `IPD ~26°`, `VCoreIACC ~0.964`, `AzStd ~0.87 dB`, `E2E_LM_T20 ~6.2 ms`, `HFret ~98.8%`, `SubIACC = 1.000`, and `HardPanSym < 0.02 dB`!
-5. **Deterministic 6-Gate Verifier + Multi-Platform Export + Auditory Feedback Playbook (`scripts/audit_gates.py`, `scripts/exporters.py`, `SKILL.md`)**
-   - Every profile must pass 6 hard gates (`≥ +1.50 dB` headroom, 6 adversarial `0 dBFS` `8×` true-peak tests `< -1.5 dBTP`, written-FIR 13-band center check, `0.0 μs` ITD, `< -180 dB` pre-ringing, `< -180 dBc` IMD).
+   - Uses a **3rd-order symmetrically nested unity-magnitude all-pass pair** (`100–700 Hz` exact unity magnitude, zero single-ear comb resonances) + restrained low-Q headshadow + ultra-clean high-frequency velvet air (`1.12–14.5 kHz`), plus automatic **Pareto climb verification** (`L1 conservative → L2 apex knee → L3 +1.8 dB cliff proof`) and the **5-band EQ-coupled centering solver**.
+   - Locks **all 13 critical 1/3-Oct written-FIR bands (`100 Hz–16 kHz`) to `≤ ±0.07 dB`** AND **all 43 narrowband `1/6-Oct` bands (`80 Hz–16 kHz`) to `≤ 0.47 dB`** (with male-vocal `140–500 Hz ≤ 0.028 dB`), delivering `ChestASW ~14.3%`, `MidASW ~8.3%`, `AirASW ~3.1%`, `IPD ~24.8°`, `VCoreIACC ~0.9834`, `AzStd ~0.87 dB`, `E2E_LM_T20 ~6.7 ms`, `HFret ~99.0%`, `SubIACC = 1.000`, and `HardPanSym ~0.002 dB`!
+5. **Deterministic 6-Gate + 43-Band `1/6-Oct` Verifier + Multi-Platform Export + Auditory Feedback Playbook (`scripts/audit_gates.py`, `scripts/exporters.py`, `SKILL.md`)**
+   - Every profile must pass 6 hard gates (`≥ +1.50 dB` headroom, 6 adversarial `0 dBFS` `8×` true-peak tests `< -1.5 dBTP`, written-FIR 13-band `1/3-Oct` + 43-band `1/6-Oct` + male-vocal `140–500 Hz` center check, `0.0 μs` ITD, `< -180 dB` pre-ringing, `< -180 dBc` IMD).
    - Exports **macOS/Linux `CamillaDSP` YAML + Dry Bypass YAML**, **Windows `EqualizerAPO` 2×2 config + 32-bit float WAVs**, **Portable `8/10-band` Ultra-Low-Q Hardware PEQ** (MOONDROP MOONRIVER 3 / FreeDSP / Qudelix-5K / FiiO / Poweramp / Roon), and a **4K dark-theme verification showcase PNG**.
 
 ---

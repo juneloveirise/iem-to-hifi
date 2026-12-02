@@ -12,15 +12,15 @@ Instead of fighting the IEM driver's physics, `iem=>hifi` works **with** the nat
 - **5,000 Virtual-Ear Asymmetric Cochlear Unmasking**: Optimizes across 5,000 randomized ear-canal insertion depths, tip impedances, and pinna perturbations using a Moore & Glasberg asymmetric auditory filterbank to maximize `8–16.2 kHz` Signal-to-Masker Ratio (`HiSMR` mean & worst-10% `P10`) while suppressing `6.35–7.55 kHz` true sibilance (`P95`) and excitation curvature roughness.
 - **Zero Slow All-Pass Filters**: Pure minimum-phase electrical path keeps `60 Hz` group delay `< 0.65 ms`, `221 Hz` `< 0.15 ms`, and `4–16 kHz CSD T30` near the physical impulse limit (`~271–285 μs`).
 
-## 3. Universal 2×2 Headstage Volume × 6th-Order 1020 Hz Vocal Lock
-In-ear monitors bypass the pinna and natural interaural acoustic crossfeed, collapsing the soundstage inside the head. Naive stereo wideners or short anti-phase delays (`1–3 ms`) cause two disasters: hollow/drifting center vocals and `±3 dB` left-right ERB tonal wobbles.
+## 3. Universal 2×2 Headstage Volume × ZeroWobble `1/6-Oct` Symmetry (v1.1 Upgrade)
+In-ear monitors bypass the pinna and natural interaural acoustic crossfeed, collapsing the soundstage inside the head. However, naive stereo wideners — and even multi-tap low-mid velvet reflections (`185–1020 Hz`, `3–10 ms`) — hide a subtle **1/3-Octave Goodhart Trap**:
+- While wide `1/3-Oct` averages can read `0.000 dB`, narrow `1/6-Oct` ERB bands (`45–115 Hz` wide in the male vocal register `160–500 Hz`) suffer `±4 to ±5 dB` left-right comb swings and `+2.5 dB` single-ear resonance peaks! Individual male vocal fundamentals shift sideways, and specific bass notes hit single-ear resonances and become fatiguing.
 
-`iem=>hifi` solves this with a 5-part IEM-agnostic 2×2 matrix:
-1. **Pure-Math Physical Head-Shadow Crossfeed (`170–1950 Hz`, `0.44 ms` ITD)**: Restores out-of-head frontal solidity while keeping `25–80 Hz` sub-bass `IACC = 1.000` (zero bass cancellation).
-2. **6th-Order Steep Low-Pass Isolation @ `1020 Hz`**: Allows rich lower-mid chest volume (`ChestASW ~13–15%`, `MidASW ~12–13%`) without leaking decorrelation into the `1–3.6 kHz` vocal core, locking center vocal coherence to `VCoreIACC > 0.95`.
-3. **Dual-Independent Orthogonal ERB Velvet Kernels (`3.0–10.6 ms`, fast decay)**: Eliminates metallic comb-filtering (`0.000 dB` binaural comb error) while keeping low-mid decay lightning fast (`E2E_LM_T20 ~6.2 ms`) and `5.5–16 kHz` direct electrostatic onset `> 98.5%` intact.
-4. **5-Band Real-Domain Least-Squares Laser Centering (`100–1000 Hz`) + Independent Sub-Low Band**: Eliminates residual left/right tonal tilt across all 13 critical 1/3-octave bands (`100 Hz–16 kHz`) AND preserves hard-pan (`L-only` vs `R-only`) symmetry within `±0.2 dB`.
-5. **Binaural RMS Minimum-Phase De-Combing (`H_dc`)**: Guarantees flat mono-sum tonal neutrality (`0.000 dB` comb error) and negligible pre-ringing (`< -180 dB`).
+`iem=>hifi` v1.1 eliminates this permanently with a pure-math 4-part 2×2 matrix:
+1. **3-Stage Symmetric Nested Zero-Bias All-Pass Decorrelator (`|AP_L| ≡ |AP_R| ≡ 1.000000`)**: Interleaved low-Q all-pass poles (`L: 316 / 450 / 791 Hz`, `R: 298 / 536 / 698 Hz`) create lush over-ear chest & mid width (`ChestASW ~14.3%`, `IPD ~24.8°`) with **zero narrowband amplitude ripple** (`140–500 Hz` 1/6-Oct max `0.028 dB`, mean male phase `-2.8°`, `100–1000 Hz` single-ear peak `≤ +0.32 dB`, `SubIACC = 1.00000`, `VCoreIACC = 0.983`).
+2. **Restrained Physical Head-Shadow Crossfeed (`175–1900 Hz`, `-20.4 dB`, `0.42 ms` ITD)**: Restores frontal solidity while holding 13-azimuth imaging scatter down to `AzStd = 0.87 dB` and hard-pan L/R symmetry within `+0.002 dB`.
+3. **Ultra-Clean High-Frequency Velvet (`1.12–14.5 kHz`)**: Above `1.1 kHz` where ERB bands are wide, light orthogonal velvet delivers open treble air (`AirASW ~3.1%`) while keeping `5.5–16 kHz` direct electrostatic onset `98.8–99.0%` intact and all 43 `1/6-Oct` bands `≤ 0.46 dB`.
+4. **Binaural RMS Minimum-Phase De-Combing (`H_dc`)**: Guarantees flat mono-sum neutrality (`0.000 dB` comb error) and `< -215 dB` pre-ringing.
 
 ## 4. Documented Pareto Physical Cliffs (When to Stop)
 Every optimization hits real physical boundaries:

@@ -18,6 +18,7 @@ import numpy as np
 from scipy.signal import fftconvolve, resample_poly
 
 EDGES_13 = [100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 8000, 10000, 12500, 16000]
+EDGES_6 = [100.0 * (2.0 ** (k / 6.0)) for k in range(44)]  # 100 Hz – 14.4 kHz 全 43 个 1/6-Oct ERB 窄带门禁!
 
 
 def apply_2x2_fir(x_st: np.ndarray, firs: dict[str, np.ndarray], preamp_db: float) -> np.ndarray:
@@ -143,7 +144,25 @@ def run_6gate_verification(
         vals_13.append(v)
     max_250_16k_written = round(float(max(abs(v) for v in vals_13[2:])), 3) if len(vals_13) > 2 else 0.0
     max_1k_16k_written = round(float(max(abs(v) for v in vals_13[5:])), 3) if len(vals_13) > 5 else 0.0
-    g4_pass = (max_1k_16k_written <= 0.15) and (max_250_16k_written <= 0.35)
+    # 魔鬼级 43 段 1/6-Oct ERB 窄带居中硬门禁（根治 1/3-Oct Goodhart 假象导致的男声偏左/偏右！）
+    vals_6: list[float] = []
+    male_6: list[float] = []
+    for a, b in zip(EDGES_6[:-1], EDGES_6[1:]):
+        if b >= fs * 0.48:
+            continue
+        mk = (F >= a) & (F <= b)
+        v = float(10.0 * math.log10(float(np.sum(np.abs(fL[mk]) ** 2)) / max(float(np.sum(np.abs(fR[mk]) ** 2)), 1e-30)))
+        vals_6.append(v)
+        if a >= 135.0 and b <= 520.0:
+            male_6.append(v)
+    max_43_1_6oct_written = round(float(max(abs(v) for v in vals_6)), 4) if vals_6 else 0.0
+    male_1_6oct_written = round(float(max(abs(v) for v in male_6)), 4) if male_6 else 0.0
+    g4_pass = (
+        (max_1k_16k_written <= 0.15)
+        and (max_250_16k_written <= 0.25)
+        and (male_1_6oct_written <= 0.15)
+        and (max_43_1_6oct_written <= 0.60)
+    )
 
     # Gate 5: 双耳 0.0 us 绝对居中 + 前振铃 (< -150 dB) + 双音 IMD (< -180 dBc)
     imp = np.zeros((fs, 2), dtype=np.float64)
@@ -200,4 +219,6 @@ def run_6gate_verification(
         "written_fir_13band_ild_db": written_13,
         "written_fir_max_250_16k_ild_db": max_250_16k_written,
         "written_fir_max_1k_16k_ild_db": max_1k_16k_written,
+        "written_fir_43band_1_6oct_max_ild_db": max_43_1_6oct_written,
+        "written_fir_male_140_500hz_1_6oct_max_ild_db": male_1_6oct_written,
     }
