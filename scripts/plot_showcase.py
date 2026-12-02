@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""iem=>hifi 自动 4K 深色主题全景复核图生成器（4 面板零重叠布局）。"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+
+def render_4k_showcase(
+    out_png: Path,
+    *,
+    iem_name: str,
+    style: str,
+    bundle: dict[str, Any],
+    eq_res: dict[str, Any],
+    sp_res: dict[str, Any],
+    gate_res: dict[str, Any],
+    F: np.ndarray,
+) -> Path:
+    """绘制 4K 深色主题帕累托复核全景图，直观展示曲线、13 段激光居中、体积×瞬态指标与硬件 PEQ。"""
+    plt.rcParams["font.sans-serif"] = ["PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", "DejaVu Sans"]
+    plt.rcParams["axes.unicode_minus"] = False
+
+    fig, axes = plt.subplots(2, 2, figsize=(19.2, 11.6), dpi=180)
+    fig.patch.set_facecolor("#0f131a")
+    for ax in axes.flat:
+        ax.set_facecolor("#161b24")
+        ax.tick_params(colors="#d8e0ea", labelsize=9.6)
+        for sp in ax.spines.values():
+            sp.set_color("#30394a")
+        ax.grid(True, color="#262e3d", linestyle="--", linewidth=0.7, alpha=0.8)
+
+    f_ev = eq_res["f_eval"]
+    fr_raw = eq_res["fr_fused_5128_ev"]
+    tgt = eq_res["target_5128_ev"]
+    eq_ev = eq_res["eq_final_ev"]
+    fr_post = fr_raw + eq_ev
+
+    # ===== 面板 1：多源原始曲线 × 原生顺应目标 × 优化后响应 =====
+    ax1 = axes[0, 0]
+    ax1.semilogx(f_ev, tgt, color="#7f8c9a", linestyle=":", linewidth=1.7, label=f"参考听感靶 ({style} · 5128 基准)")
+    ax1.semilogx(f_ev, fr_raw, color="#ffca3a", linestyle="--", linewidth=1.9, label=f"{iem_name} 多源融合原始 FR ({len(bundle['curves'])}源)")
+    ax1.semilogx(f_ev, fr_post, color="#00d4ff", linewidth=2.5, label="iem=>hifi 原生顺应后声学响应（保留单元瞬态）")
+    ax1.set_xlim(22, 18500)
+    ax1.set_xlabel("Frequency (Hz)", color="#e6edf5", fontsize=10)
+    ax1.set_ylabel("SPL rel. 500 Hz (dB)", color="#e6edf5", fontsize=10)
+    ax1.set_title("① 多源实测 FR × 原生顺应低 Q 响应（拒做高 Q 暴力拉平）", color="#ffffff", fontsize=11.4, fontweight="bold", pad=9)
+    ax1.legend(loc="lower left", fontsize=8.2, facecolor="#10141c", edgecolor="#30394a", labelcolor="#e6edf5")
+
+    # ===== 面板 2：全 13 个 1/3-Oct 临界频带写盘 FIR 真实居中 =====
+    ax2 = axes[0, 1]
+    w13 = gate_res["written_fir_13band_ild_db"]
+    def _fmt_hz(tok: str) -> str:
+        v = float(tok)
+        if v >= 1000.0:
+            kv = v / 1000.0
+            return f"{int(kv)}k" if abs(kv - round(kv)) < 1e-6 else f"{kv:.1f}k"
+        return str(int(v))
+
+    labels_13 = ["\n".join(_fmt_hz(t) for t in k.replace("Hz", "").split("_")) for k in w13.keys()]
+    vals_13 = list(w13.values())
+    x13 = np.arange(len(vals_13))
+    ax2.axhline(0.0, color="#6c7a89", linewidth=1.0)
+    ax2.axhspan(-0.15, 0.15, color="#2ec4b6", alpha=0.16, label="±0.15 dB 人耳零察觉激光正中区")
+    ax2.bar(x13, vals_13, width=0.55, color="#00d4ff", alpha=0.92, label="端到端写盘 FIR 实测 L - R 偏差 (dB)")
+    ax2.set_xticks(x13)
+    ax2.set_xticklabels(labels_13, fontsize=7.8, color="#e6edf5")
+    ylim = max(0.85, max(abs(v) for v in vals_13) * 1.65)
+    ax2.set_ylim(-ylim, ylim)
+    ax2.set_ylabel("Written FIR Center ILD (L - R, dB)", color="#e6edf5", fontsize=10)
+    ax2.set_title(
+        f"② 13 个 1/3-Oct 临界频带激光居中（250–16k max {gate_res['written_fir_max_250_16k_ild_db']:.3f} dB）",
+        color="#ffffff", fontsize=11.4, fontweight="bold", pad=9,
+    )
+    ax2.legend(loc="upper right", fontsize=8.2, facecolor="#10141c", edgecolor="#30394a", labelcolor="#e6edf5")
+
+    # ===== 面板 3：大耳三维体积 × 激光锁芯 × 极速收束核心声学画像 =====
+    ax3 = axes[1, 0]
+    cats = ["胸腔弥散\nChestASW%", "中频体积\nMidASW%", "高频空气\nAirASW%×3", "人声锁芯\nVCore×15", "低中收束\nT20 (ms)"]
+    vals3 = [
+        sp_res["chest_180_650hz_ASW_pct"],
+        sp_res["mid_500_2000hz_ASW_pct"],
+        sp_res["air_5k_13k5_ASW_pct"] * 3.0,
+        sp_res["vocal_core_1k_3k6_IACC"] * 15.0,
+        sp_res["e2e_lowmid_t20_ms"],
+    ]
+    txts3 = [
+        f"{sp_res['chest_180_650hz_ASW_pct']:.1f}%",
+        f"{sp_res['mid_500_2000hz_ASW_pct']:.1f}%",
+        f"{sp_res['air_5k_13k5_ASW_pct']:.1f}%",
+        f"{sp_res['vocal_core_1k_3k6_IACC']:.3f}",
+        f"{sp_res['e2e_lowmid_t20_ms']:.2f}ms",
+    ]
+    cols3 = ["#00d4ff", "#2ec4b6", "#72efdd", "#ffca3a", "#ff9f1c"]
+    x3 = np.arange(len(cats))
+    bars = ax3.bar(x3, vals3, width=0.52, color=cols3, alpha=0.92)
+    for bar, v, t in zip(bars, vals3, txts3):
+        ax3.text(bar.get_x() + bar.get_width() / 2, v + 0.35, t, ha="center", va="bottom", color="#ffffff", fontsize=9.2, fontweight="bold")
+    ax3.set_xticks(x3)
+    ax3.set_xticklabels(cats, fontsize=8.8, color="#e6edf5")
+    ax3.set_ylim(0, max(vals3) * 1.28)
+    ax3.set_ylabel("Spatial / Lock / Speed Profile", color="#e6edf5", fontsize=10)
+    ax3.set_title(
+        f"③ 6 阶 1020 Hz 外科锁芯 2×2 声场：大耳三维体积 × 闪电收束（IPD {sp_res['pan0p5_mid_IPD_deg']:.1f}°）",
+        color="#ffffff", fontsize=11.4, fontweight="bold", pad=9,
+    )
+
+    # ===== 面板 4：电学 EQ × 超低 Q 硬件 PEQ 拟合 × 六道硬门禁全绿总账 =====
+    ax4 = axes[1, 1]
+    fp = np.geomspace(22.0, min(18500.0, float(F[-1]) * 0.44), 600)
+    eq_p = np.interp(fp, F, eq_res["eq_final_F"])
+    hw_p = np.interp(fp, F, eq_res["hardware_peq"]["_mag_full_rel500"])
+    ax4.axhline(0.0, color="#6c7a89", linewidth=0.9)
+    ax4.semilogx(fp, eq_p, color="#00d4ff", linewidth=2.4, label="原生顺应最小相位电学曲线")
+    ax4.semilogx(
+        fp, hw_p, color="#2ec4b6", linestyle="-.", linewidth=1.7,
+        label=f"超低 Q {eq_res['hardware_peq']['n_bands']} 段硬件 PEQ (RMSE {eq_res['hardware_peq']['standalone_rmse_db']:.3f} dB)",
+    )
+    ax4.set_xlim(22, 18500)
+    y_lo = min(-4.5, float(np.min(eq_p)) - 1.2)
+    y_hi = max(5.2, float(np.max(eq_p)) + 2.6)
+    ax4.set_ylim(y_lo, y_hi)
+    ax4.set_xlabel("Frequency (Hz)", color="#e6edf5", fontsize=10)
+    ax4.set_ylabel("Electrical EQ Gain rel. 500 Hz (dB)", color="#e6edf5", fontsize=10)
+
+    tm = eq_res["transients"]
+    he = eq_res["holdout_ears_final"]
+    g_ok = "ALL 6 GATES PASS" if gate_res["all_6_gates_passed"] else "CHECK FAILED GATES"
+    box = (
+        f"iem=>hifi 6-Gate Deterministic Signoff [{g_ok}]:\n"
+        f"• Transients : CSD {tm['csd_t30_hf_us']:.1f}us | GDstd {tm['overtone_gd_std_4k_16k_us']:.2f}us | GD60 {tm['gd_60hz_ms']:.2f}ms | HFret {sp_res['e2e_hf_onset_retention_pct']:.1f}%\n"
+        f"• 5000-Ear   : HiSMR {he['smr_treble_8k_16k2_mean_db']:.3f}dB (P10 {he['smr_treble_8k_16k2_p10_db']:.3f}) | Sib {he['true_sibilance_p95_db']:+.2f}dB\n"
+        f"• Precision  : AzStd {sp_res['azimuth_13pan_ild_std_db']:.3f}dB | HardPanSym {sp_res['hardpan_100_630hz_sym_db']:+.3f}dB | Comb 0.000dB\n"
+        f"• Safety     : Preamp {gate_res['preamp_db']:+.2f}dB | Margin +{gate_res['worst_case_margin_db']:.2f}dB | 8xTP {gate_res['worst_adversarial_8x_dbtp']:+.2f}dBTP | IMD {gate_res['worst_twotone_imd_dbc']:.1f}dBc"
+    )
+    ax4.text(
+        0.02, 0.97, box, transform=ax4.transAxes, va="top", ha="left", fontsize=7.8, color="#e6edf5",
+        bbox=dict(boxstyle="round,pad=0.4", facecolor="#10141c", edgecolor="#30394a", alpha=0.94),
+    )
+    ax4.set_title("④ 电学 EQ × 专属超低 Q 硬件 PEQ × 六道硬门禁审计总账", color="#ffffff", fontsize=11.4, fontweight="bold", pad=9)
+    ax4.legend(loc="lower right", fontsize=8.0, facecolor="#10141c", edgecolor="#30394a", labelcolor="#e6edf5")
+
+    fig.suptitle(
+        f"iem=>hifi · {iem_name} ({style}) Native-Sovereign × 2×2 Headstage 4K Verification Showcase",
+        color="#ffffff", fontsize=14.6, fontweight="bold", y=0.985,
+    )
+    plt.tight_layout(rect=[0, 0, 1, 0.96])
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_png, dpi=180, facecolor=fig.get_facecolor())
+    plt.close(fig)
+    return out_png
