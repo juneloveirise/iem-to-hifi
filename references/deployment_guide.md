@@ -1,36 +1,51 @@
-# Multi-Platform Deployment Guide (`iem=>hifi`)
+# Dual-Edition Multi-Platform Deployment Guide (`iem=>hifi v2.0.0`)
 
-Every `iem=>hifi run` generates ready-to-use files for desktop convolution AND portable hardware PEQ:
+By default (`--edition both`), every `iem=>hifi run` simultaneously generates **two complete, 7-gate-verified deployment editions** under `outputs/<iem>/` (plus `README_CHOOSE_EDITION.md`) that deliver the **exact same finalized `velvet_amber_estat` eardrum sound** — let the user freely pick whichever fits their setup!
 
-## 1. macOS (Full 64-bit 2×2 Headstage via CamillaDSP + BlackHole)
-1. Install virtual loopback & Rust DSP engine:
-   ```bash
-   brew install blackhole-16ch camilladsp switchaudio-osx
-   ```
-2. Open **Audio MIDI Setup** and set both `BlackHole 16ch` and your DAC / `External Headphones` to **96,000 Hz** (or 48,000 Hz if you ran `--samplerate 48000`).
-3. Verify the generated YAML (zero errors):
-   ```bash
-   camilladsp --check outputs/<iem>/camilladsp/profile_<iem>_apex_tactile_96k.yml
-   ```
-4. Set macOS default output to `BlackHole 16ch`, then launch:
-   ```bash
-   camilladsp outputs/<iem>/camilladsp/profile_<iem>_apex_tactile_96k.yml
-   ```
-   > **Tip**: Update `devices.playback.device` inside the YAML if your USB DAC name differs from `External Headphones` (or pass `--playback-device "Your DAC Name"` when running `iem_to_hifi.py`).
+> **Important Rule**: Never turn ON the hardware 8-band EQ while running **Edition A (`pure_software/`)** — otherwise the tonal EQ would be applied twice! Use Hardware EQ **OFF** with `pure_software/`, or Hardware EQ **ON (`Pre-gain = 0.0 dB`)** with `hw_8band_codesign/`.
 
-## 2. Windows (Full 2×2 Headstage via EqualizerAPO)
-1. Install **EqualizerAPO** and attach it to your headphone / USB DAC output device via Configurator.
-2. Copy the entire `outputs/<iem>/equalizer_apo/` folder into `C:\Program Files\EqualizerAPO\config\iem_to_hifi\`.
-3. Add one line to your main `config.txt`:
-   ```text
-   Include: iem_to_hifi/iem_to_hifi_<iem>_2x2.txt
-   ```
-4. Set Windows Sound Control Panel output sample rate to match (`96000 Hz` or `48000 Hz`). The safe preamp is already baked into the 32-bit float WAV impulses for guaranteed zero clipping.
+---
 
-## 3. Linux / Raspberry Pi (CamillaDSP ALSA / PipeWire)
-Edit `devices.capture` and `devices.playback` in the generated CamillaDSP YAML to use `Alsa` or `Pulse`/`PipeWire` devices while keeping all `filters`, `mixers`, and `pipeline` untouched.
+## Edition A — Pure Software Standalone (`outputs/<iem>/pure_software/`)
+**Best for**: Plugging your IEM directly into a MacBook / Windows PC `3.5 mm` jack, Apple USB-C Dongle, or any USB DAC/Amp with **Hardware EQ OFF**.
+- 100% of the Velvet-Amber Electrostatic tonal calibration + `2×2` MirrorLock Dipole Headstage is baked into the 4 64-bit convolution FIRs.
 
-## 4. Portable DAC / Dongle Hardware PEQ (Zero PC Required)
-Open `outputs/<iem>/hardware_peq/<iem>_8band_peq.txt` (or `.json`):
-- **MOONDROP MOONRIVER 3 / FreeDSP / Dawn Pro / May**: Enter the 8 `PK` bands **in exact slot order 1 → 8** (negative gains first prevent intermediate clipping) with `Pre-gain = 0.0 dB`.
-- **Qudelix-5K / FiiO BTR15 / Hiby / Poweramp / Roon**: Run with `--hw-bands 10` for 10-band ultra-low-Q fit (`RMSE < 0.05 dB`) and apply the recommended `Preamp` listed at the top of the `.txt` file.
+### macOS (`CamillaDSP` + `BlackHole 16ch`)
+```bash
+# 1. One-time install
+brew install blackhole-16ch camilladsp switchaudio-osx
+
+# 2. Launch Pure-Software Edition live (never touches system volume)
+python3 scripts/iem_to_hifi.py deploy start \
+  --target outputs/<iem>/pure_software/camilladsp/profile_<iem>_pure_software_96k.yml
+
+# 3. Instant 0.2s A/B switch to gain-matched Dry Bypass
+python3 scripts/iem_to_hifi.py deploy switch \
+  --target outputs/<iem>/pure_software/camilladsp/profile_<iem>_pure_software_dry_bypass_96k.yml
+```
+
+### Windows (`EqualizerAPO`)
+Copy `outputs/<iem>/pure_software/equalizer_apo/` into `C:\Program Files\EqualizerAPO\config\iem_to_hifi\` and include `iem_to_hifi_<iem>_pure_software_2x2.txt` in `config.txt` (safe preamp is already baked into the 32-bit float WAVs).
+
+---
+
+## Edition B — 8-Band Hardware EQ Co-Design (`outputs/<iem>/hw_8band_codesign/`)
+**Best for**: USB DAC/Dongles with built-in parametric EQ (**MOONDROP MOONRIVER 3 水解3**, FreeDSP, Dawn Pro/May, **Qudelix-5K**, **FiiO** BTR/KA series, Roon).
+- **Why choose Edition B?**
+  1. The hardware DSP carries the macro ultra-low-Q (`Q <= 1.80`) tonal EQ, while the PC software convolution carries the **exact algebraically decoupled residual + `2×2` Electrostatic Dipole Headstage** (`H_sw * H_hw ≡ 100.000% H_total`)!
+  2. When you unplug your dongle from your computer and plug it into your **phone / tablet / Switch**, your IEM keeps its tuned 8-band Velvet-Amber tonal balance on the go!
+  3. **Dual-Stage Zero-Clipping Guarantee**: Negative-gain bands are ordered first (`Slot 1..`) so fixed-point DSPs never clip between biquad stages, and the paired software preamp simultaneously protects **both** the USB stream entering the dongle **and** the post-8-band-EQ DAC output at `Hardware Pre-gain = 0.0 dB`!
+
+### Step 1: Write the 8-Band Hardware PEQ Table
+Open `outputs/<iem>/hw_8band_codesign/hardware_peq/<iem>_8band_peq.txt` (or `.json`):
+- Enter `Filter 1` through `Filter 8` (`PK`) in exact slot order (`1 → 8`), set **Hardware `Pre-gain = 0.0 dB`**, and switch Hardware EQ **ON**.
+  *(Note: If using the dongle standalone on a phone without PC software preamp, use the `Preamp` value printed at the top of `<iem>_8band_peq.txt` if listening at `0 dBFS` full digital volume).*
+
+### Step 2: Load the Paired Decoupled `2×2` Software Convolution
+- **macOS (`CamillaDSP`)**:
+  ```bash
+  python3 scripts/iem_to_hifi.py deploy start \
+    --target outputs/<iem>/hw_8band_codesign/camilladsp/profile_<iem>_hw8band_codesign_96k.yml
+  ```
+- **Windows (`EqualizerAPO`)**:
+  Copy `outputs/<iem>/hw_8band_codesign/equalizer_apo/` into `C:\Program Files\EqualizerAPO\config\iem_to_hifi\` and include `iem_to_hifi_<iem>_hw8band_codesign_2x2.txt`.

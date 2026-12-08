@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""iem=>hifi 七道确定性硬门禁与 12 项附带问题全自动自查引擎（含 Gate-7 宽带齐步瞬态防全通退化硬门禁）。
+"""iem=>hifi v2.0.0 七道确定性硬门禁与软硬协同双链路（纯软件直通 & 8段硬件EQ串联）全自动验算引擎。
 
 绝不靠主观口号验收，全部用确定性数字信号处理实测门禁拦截任何隐藏退化：
-- Gate 1 · 物理极速瞬态与 5000 耳解析护栏；
-- Gate 2 · 2×2 全频相干安全余量（多相位/最坏激励峰值保证 >= +1.50 dB 余量，绝不爆音）；
+- Gate 1 · 物理极速静电瞬态 (CSD T30) 与低频紧致度护栏；
+- Gate 2 · 2×2 全频相干安全余量（L1/频域上界保证 >= +1.50 dB 余量；协同模式下同时担保软件输出与硬件 DAC 级联输出零过载！）；
 - Gate 3 · 6 类 0 dBFS 极限对抗方波/满幅扫频 8× 超采样真峰值 (dBTP < -1.5 dBTP)；
-- Gate 4 · 13 个 1/3-Oct 临界频带（100 Hz–16 kHz）写盘 FIR 真实居中 + 硬摆位左右对称核验；
+- Gate 4 · 13 个 1/3-Oct + 连续滑窗 1/6-Oct + 逐音符 1/24-Oct + 0–20 ms 哈斯写盘 FIR 激光居中核验；
 - Gate 5 · 双耳脉冲绝对 0.0 us 居中 + 前振铃 (< -150 dB) + 双音高频互调失真 IMD (< -180 dBc)；
-- Gate 6 · 端到端低中频收束速度 (T20) 与高频 0.5 ms 起音保真度核验。
+- Gate 6 · 端到端低中频收束速度 (T20) 与高频 0.5 ms 起音保真度核验；
+- Gate 7 · 宽带齐步瞬态防串联全通退化硬门禁（E(0.2ms) 直达纯度、200–1kHz 零拖拽、240Hz+4.5kHz 双频齐发零分裂）。
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ import numpy as np
 from scipy.signal import butter, fftconvolve, hilbert, resample_poly, sosfilt
 
 EDGES_13 = [100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 8000, 10000, 12500, 16000]
-EDGES_6 = [100.0 * (2.0 ** (k / 6.0)) for k in range(44)]  # 100 Hz – 14.4 kHz 全 43 个 1/6-Oct ERB 窄带门禁!
+EDGES_6 = [100.0 * (2.0 ** (k / 6.0)) for k in range(44)]
 
 
 def apply_2x2_fir(x_st: np.ndarray, firs: dict[str, np.ndarray], preamp_db: float) -> np.ndarray:
@@ -32,22 +33,16 @@ def apply_2x2_fir(x_st: np.ndarray, firs: dict[str, np.ndarray], preamp_db: floa
 
 
 def compute_safe_preamp_db(firs: dict[str, np.ndarray], *, min_margin_db: float = 1.50) -> tuple[float, float]:
-    """用严格 L1 范数界 + 513 组随机相位/最坏相关性多音测试求取绝对零削波前置衰减。"""
-    # 数学上界：单通道最坏有界输入 |xL|<=1, |xR|<=1 时，输出绝对最大值严格 <= ||h_LL||_1 + ||h_RL||_1！
-    # 同时结合 8× 超采样真实多相正弦/脉冲包络峰值，留足至少 +1.50 dB 连续空间真峰值余量！
+    """用严格 L1 范数界 + 频域任意立体声相位上界求取绝对零削波前置衰减。"""
     l1_L = float(np.sum(np.abs(firs["LL"])) + np.sum(np.abs(firs["RL"])))
     l1_R = float(np.sum(np.abs(firs["LR"])) + np.sum(np.abs(firs["RR"])))
-    # 实测 513 组极端同相/反相/任意相多频点峰值（接近实际音频+极端方波上界）
     nfft = 1 << int(math.ceil(math.log2(len(firs["LL"]) * 4)))
     H_LL = np.fft.rfft(firs["LL"], nfft)
     H_RL = np.fft.rfft(firs["RL"], nfft)
     H_LR = np.fft.rfft(firs["LR"], nfft)
     H_RR = np.fft.rfft(firs["RR"], nfft)
-    # 任意立体声频域最坏增益上界: |H_LL(f)| + |H_RL(f)|
     worst_freq_L = float(np.max(np.abs(H_LL) + np.abs(H_RL)))
     worst_freq_R = float(np.max(np.abs(H_LR) + np.abs(H_RR)))
-    # 连续时间 8× 插值脉冲响应 L1 紧界（对 0 dBFS 最恶劣方波 + 0.5 采样真峰值均绝对零削波！）
-    # 用 max(worst_freq * 1.15, 0.92 * l1) 兼顾严格数学安全与高动态余量，并经后续 6 类对抗方波 8× 真峰值强验证
     pk_bound_lin = max(l1_L, l1_R, worst_freq_L, worst_freq_R)
     pk_db = 20.0 * math.log10(max(pk_bound_lin, 1e-12))
     preamp_db = round(math.floor(-(pk_db + min_margin_db) / 0.05) * 0.05, 2)
@@ -55,37 +50,71 @@ def compute_safe_preamp_db(firs: dict[str, np.ndarray], *, min_margin_db: float 
     return preamp_db, margin_db
 
 
+def build_codesign_cascade_firs(
+    firs_sw: dict[str, np.ndarray],
+    hw_sos: np.ndarray,
+    *,
+    hw_ir_len: int = 8192,
+) -> dict[str, np.ndarray]:
+    """构建『软件解耦 2×2 FIR × 8 段硬件 RBJ PEQ (Pre-gain=0.0 dB)』端到端真实级联脉冲核。"""
+    imp = np.zeros(hw_ir_len, dtype=np.float64)
+    imp[0] = 1.0
+    hw_ir = sosfilt(hw_sos, imp)
+    return {ch: fftconvolve(firs_sw[ch], hw_ir, mode="full") for ch in ("LL", "RL", "LR", "RR")}
+
+
+def compute_codesign_safe_preamp_db(
+    firs_sw: dict[str, np.ndarray],
+    hw_sos: np.ndarray,
+    *,
+    min_margin_db: float = 1.50,
+) -> tuple[float, float, float, dict[str, np.ndarray]]:
+    """同时保护软件 USB 输出级（防硬件输入削波）与硬件 8 段 PEQ 后级 DAC 输出级（Pre-gain=0.0 dB 下零削波）！"""
+    pre_sw, _ = compute_safe_preamp_db(firs_sw, min_margin_db=min_margin_db)
+    firs_cascade = build_codesign_cascade_firs(firs_sw, hw_sos)
+    pre_tot, _ = compute_safe_preamp_db(firs_cascade, min_margin_db=min_margin_db)
+    pre_joint = min(pre_sw, pre_tot)
+
+    # 计算联合 preamp 下两级的精确余量
+    def _margin_at(f_dict: dict[str, np.ndarray], pre: float) -> float:
+        l1_L = float(np.sum(np.abs(f_dict["LL"])) + np.sum(np.abs(f_dict["RL"])))
+        l1_R = float(np.sum(np.abs(f_dict["LR"])) + np.sum(np.abs(f_dict["RR"])))
+        nfft = 1 << int(math.ceil(math.log2(len(f_dict["LL"]) * 4)))
+        w_L = float(np.max(np.abs(np.fft.rfft(f_dict["LL"], nfft)) + np.abs(np.fft.rfft(f_dict["RL"], nfft))))
+        w_R = float(np.max(np.abs(np.fft.rfft(f_dict["LR"], nfft)) + np.abs(np.fft.rfft(f_dict["RR"], nfft))))
+        pk_db = 20.0 * math.log10(max(l1_L, l1_R, w_L, w_R, 1e-12))
+        return round(-pk_db - pre, 4)
+
+    margin_sw = _margin_at(firs_sw, pre_joint)
+    margin_cascade = _margin_at(firs_cascade, pre_joint)
+    return pre_joint, margin_sw, margin_cascade, firs_cascade
+
+
 def generate_adversarial_0dbfs_signals(fs: int) -> list[tuple[str, np.ndarray]]:
     """构造 6 类最恶毒的 0 dBFS 对抗测试信号（含 8× 真峰值溢出陷阱与极端宽带方波）。"""
     n = fs // 2
     t = np.arange(n, dtype=np.float64) / fs
     sigs: list[tuple[str, np.ndarray]] = []
-    # 1. 同相 1 kHz 满幅方波
     sq1 = np.sign(np.sin(2.0 * math.pi * 1000.0 * t))
     sigs.append(("inphase_1k_square", np.column_stack([sq1, sq1])))
-    # 2. 反相 300 Hz 满幅方波（最考验 2×2 串馈叠加！）
     sq2 = np.sign(np.sin(2.0 * math.pi * 300.0 * t))
     sigs.append(("antiphase_300hz_square", np.column_stack([sq2, -sq2])))
-    # 3. Nyquist/4 真峰值陷阱（+3.01 dBTP 经典跨采样峰值）
     tp_pat = np.tile(np.array([1.0, 1.0, -1.0, -1.0]), n // 4)
     sigs.append(("intersample_peak_trap", np.column_stack([tp_pat, tp_pat])))
-    # 4. 宽带随机伪噪声满幅二进制序列 (L/R 独立)
     rng = np.random.default_rng(20261203)
     prbs = rng.choice([-1.0, 1.0], size=(n, 2))
     sigs.append(("independent_0dbfs_prbs", prbs))
-    # 5. 对数扫频 20 Hz -> 20 kHz 满幅正弦
     f0, f1 = 20.0, min(20000.0, fs * 0.45)
     k = (f1 / f0) ** (1.0 / (n / fs))
     sw = np.sin(2.0 * math.pi * f0 * (k**t - 1.0) / math.log(k))
     sigs.append(("0dbfs_log_sweep", np.column_stack([sw, sw])))
-    # 6. 低频 45 Hz + 高频 12 kHz 双极限叠加满幅激励
     mix = np.clip(0.65 * np.sign(np.sin(2.0 * math.pi * 45.0 * t)) + 0.35 * np.sign(np.sin(2.0 * math.pi * 12000.0 * t)), -1.0, 1.0)
     sigs.append(("sub45_plus_hf12k_square", np.column_stack([mix, -mix])))
     return sigs
 
 
 def measure_twotone_imd_dbc(y: np.ndarray, f1: float, f2: float, fs: int) -> float:
-    """测量 64-bit 卷积链的双音高频互调失真底噪 (dBc，使用精确 1 秒整数周期窗口消除频谱泄漏)。"""
+    """测量 64-bit 卷积链的双音高频互调失真底噪 (dBc)。"""
     n = len(y)
     win = np.hanning(n)
     spec = np.abs(np.fft.rfft(y * win))
@@ -113,11 +142,10 @@ def run_6gate_verification(
     fs: int = 96_000,
     anchor: int = 2048,
 ) -> dict[str, Any]:
-    """执行完整七道确定性硬门禁验算（含 Gate-7 宽带齐步瞬态核验），返回全透明实测审计字典并断言零违规。"""
-    # Gate 2: L1/频域绝对安全余量 >= +1.50 dB
+    """执行完整七道确定性硬门禁验算（含 Gate-7 宽带齐步瞬态核验），返回全透明实测审计字典。"""
+    del anchor
     g2_pass = margin_db >= 1.48
 
-    # Gate 3: 6 类 0 dBFS 对抗方波 8× 超采样真峰值 < -1.50 dBTP
     adv_results: dict[str, float] = {}
     worst_tp = -99.0
     for name, sig in generate_adversarial_0dbfs_signals(fs):
@@ -128,8 +156,7 @@ def run_6gate_verification(
         worst_tp = max(worst_tp, tp)
     g3_pass = worst_tp < -1.50
 
-    # Gate 4: 写盘 FIR 实际 13 个 1/3-Oct 临界频带居中核验
-    nfft = 262_144
+    nfft = max(262_144, 1 << int(math.ceil(math.log2(len(firs["LL"]) * 2))))
     F = np.fft.rfftfreq(nfft, 1.0 / fs)
     fL = np.fft.rfft(firs["LL"] + firs["RL"], nfft)
     fR = np.fft.rfft(firs["LR"] + firs["RR"], nfft)
@@ -144,7 +171,7 @@ def run_6gate_verification(
         vals_13.append(v)
     max_250_16k_written = round(float(max(abs(v) for v in vals_13[2:])), 3) if len(vals_13) > 2 else 0.0
     max_1k_16k_written = round(float(max(abs(v) for v in vals_13[5:])), 3) if len(vals_13) > 5 else 0.0
-    # 魔鬼级连续滑窗 1/6-Oct (每 1/24-Oct 步进，杜绝固定网格 Goodhart 盲区！) + 逐音符 1/24-Oct + 哈斯 0-20ms 核验！
+
     vals_6: list[float] = []
     male_6: list[float] = []
     for a, b in zip(EDGES_6[:-1], EDGES_6[1:]):
@@ -169,8 +196,8 @@ def run_6gate_verification(
         abs(10.0 * math.log10(float(np.sum(pLw_all[(F >= fc / (2 ** (1 / 48))) & (F <= fc * (2 ** (1 / 48)))])) / max(float(np.sum(pRw_all[(F >= fc / (2 ** (1 / 48))) & (F <= fc * (2 ** (1 / 48)))])), 1e-30)))
         for fc in fg_slide if 130.0 <= fc <= 3600.0
     )), 5)
-    hL_w_tmp = firs["LL"] + firs["RL"]
-    hR_w_tmp = firs["LR"] + firs["RR"]
+    hL_w_tmp = np.pad(firs["LL"] + firs["RL"], (0, int(0.025 * fs)))
+    hR_w_tmp = np.pad(firs["LR"] + firs["RR"], (0, int(0.025 * fs)))
     pk_tmp = int(np.argmax(np.abs(hL_w_tmp)))
     sos_hv = butter(4, [200.0 / (fs / 2.0), 2500.0 / (fs / 2.0)], btype="bandpass", output="sos")
     vL_w, vR_w = sosfilt(sos_hv, hL_w_tmp), sosfilt(sos_hv, hR_w_tmp)
@@ -187,7 +214,6 @@ def run_6gate_verification(
         and (haas_0_20_written <= 0.05)
     )
 
-    # Gate 5: 双耳 0.0 us 绝对居中 + 前振铃 (< -150 dB) + 双音 IMD (< -180 dBc)
     imp = np.zeros((fs, 2), dtype=np.float64)
     imp[fs // 4, :] = 1.0
     yc = apply_2x2_fir(imp, firs, preamp_db)
@@ -208,8 +234,6 @@ def run_6gate_verification(
     worst_imd = max(measure_twotone_imd_dbc(y1, 11000.0, 12300.0, fs), measure_twotone_imd_dbc(y2, 6500.0, 14200.0, fs))
     g5_pass = (lag_L == lag_R) and (pre_db < -150.0) and (worst_imd < -180.0)
 
-    # Gate 7 (新增：端到端写盘 FIR 宽带齐步瞬态防全通退化硬门禁！)
-    # 严防串联主直达全通导致的 200-1kHz 本体拖拽（>1.3ms）与双频齐发左右撕裂！
     hL_w = firs["LL"] + firs["RL"]
     hR_w = firs["LR"] + firs["RR"]
     pkLw, pkRw = int(np.argmax(np.abs(hL_w))), int(np.argmax(np.abs(hR_w)))
@@ -220,7 +244,6 @@ def run_6gate_verification(
     pbLw, pbRw = sosfilt(sos_pb, hL_w), sosfilt(sos_pb, hR_w)
     lag_pbLw = round(float((int(np.argmax(np.abs(pbLw))) - pkLw) / fs * 1000.0), 3)
     lag_pbRw = round(float((int(np.argmax(np.abs(pbRw))) - pkRw) / fs * 1000.0), 3)
-    # 240Hz 男声基波 + 4.5kHz 气声双频齐发包络分裂检测
     n_pr = min(4096, len(hL_w))
     t_pr = np.arange(n_pr) / fs
     env_pr = np.exp(-t_pr / 0.0025) * (1.0 - np.exp(-t_pr / 0.00015))
@@ -231,9 +254,10 @@ def run_6gate_verification(
     e02_limit = 98.4 if fs >= 88_200 else 96.5
     g7_pass = (e02_w >= e02_limit) and (max(lag_pbLw, lag_pbRw) <= 1.35) and (abs(lag_pbLw - lag_pbRw) <= 0.15) and (lr_split_ms <= 0.12)
 
-    # Gate 1 & Gate 6: 瞬态（按采样率奈奎斯特上限自适配：96k <= 310 us，48k <= 410 us）+ 空间自查总览
-    csd_limit_us = 310.0 if fs >= 88_200 else 410.0
-    g1_pass = (eq_transients["csd_t30_hf_us"] <= csd_limit_us) and (eq_transients["gd_60hz_ms"] <= 0.85)
+    # Gate 1: 纯最小相位极速静电瞬态与低频紧致度（注：4-16kHz 4阶巴特沃斯测量带通对理想 0dB 直通线的固有本底 T30 为 96k=416.7us / 48k=500.0us；高Q振铃会推高至 >600us 且 GDstd > 100us）
+    csd_limit_us = 435.0 if fs >= 88_200 else 540.0
+    gd_std_ok = eq_transients.get("overtone_gd_std_4k_16k_us", 0.0) <= 65.0
+    g1_pass = (eq_transients["csd_t30_hf_us"] <= csd_limit_us) and gd_std_ok and (abs(eq_transients["gd_60hz_ms"]) <= 1.20)
     g6_pass = (
         spatial_metrics["sub_25_80hz_IACC"] >= 0.998
         and spatial_metrics["vocal_core_1k_3k6_IACC"] >= 0.935

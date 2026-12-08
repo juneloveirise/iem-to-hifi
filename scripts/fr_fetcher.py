@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-"""iem=>hifi 四级合规多源 IEM 频响检索、拉取与本地解析引擎。
+"""iem=>hifi v2.0.0 四级合规多源 IEM 频响检索、HuiHiFi / Hangout 全格式解析与多台架融合引擎。
 
-遵循 100% 开放、透明、合规原则（零付费 API Key，绝不绕过任何站点 WAF/403/468 防护）：
+遵循 100% 开放、透明、合规原则（零付费 API Key，绝不绕过任何站点 WAF/403/468/CAPTCHA 防护）：
 1. Tier 1 · 开放 B&K 5128 Squiglink 优先池（Earphones Archive 5128 / Fox Told Me So 5128 / Listener 5128）；
-2. Tier 2 · 开放 IEC 711 Squiglink 联邦测台池（Super* Review / Paul Wasabii / Aftersound / TimTuned / Precog / HBB / Jaytiss / Pragmatic 等，支持 --all-squig 动态扩展全网 125 站）；
-3. Tier 3 · Hangout.Audio (Crinacle 5128 & 711) 实时索引检索与直达对比链接生成；
-4. Tier 4 · 本地多格式无损解析导入（支持 HuiHiFi 官方 RAW_FR JSON、Hangout/Squiglink/REW TXT、AutoEq CSV），自动嗅探测台类型并多源融合。
+2. Tier 2 · 开放 IEC 711 Squiglink 联邦测台池（Super* Review / Paul Wasabii / Aftersound / TimTuned / Precog / HBB / Jaytiss / Pragmatic 等，支持 --all-squig 动态扩展全网 125+ 站）；
+3. Tier 3 · Hangout.Audio (Crinacle B&K 5128 & IEC 711) 实时索引检索与直达对比/导出链接生成；
+4. Tier 4 · HuiHiFi (B&K 4128C / GRAS) 与 Hangout.Audio / Squiglink / REW / AutoEq 本地全格式无损导入（支持 HuiHiFi 官方评测 RAW_FR JSON、双通道 L/R 自动配对融合与声道一致性预检、网页复制文本表格、CSV/TSV/TXT）。
 """
 from __future__ import annotations
 
 import concurrent.futures
-import csv
 import json
 import math
 import re
@@ -22,7 +21,7 @@ from typing import Any
 
 import numpy as np
 
-USER_AGENT = "iem-to-hifi/1.0 (+https://github.com/juneloveirise/iem-to-hifi)"
+USER_AGENT = "iem-to-hifi/2.0 (+https://github.com/juneloveirise/iem-to-hifi)"
 
 # 开放直连优先测台池（全部实测 200 OK 公开可读）
 OPEN_5128_SOURCES: list[dict[str, str]] = [
@@ -120,7 +119,6 @@ def match_score(query: str, brand: str, model: str) -> float:
     if q_norm == full_norm or q_norm == m_norm:
         return 100.0
 
-    # 检查每个查询词元是否精确命中独立词元或安全边界
     exact_hits = 0
     prefix_hits = 0
     for qt in q_toks:
@@ -133,7 +131,6 @@ def match_score(query: str, brand: str, model: str) -> float:
 
     coverage = (exact_hits + 0.72 * prefix_hits) / len(q_toks)
     if coverage < 0.75:
-        # 特殊兼容无空格连写，如 "Blessing3" vs "Blessing 3"
         if len(q_norm) >= 5 and q_norm in full_norm:
             if not (q_norm[-1].isdigit() and re.search(re.escape(q_norm) + r"\d", full_norm)):
                 coverage = 0.90
@@ -142,7 +139,6 @@ def match_score(query: str, brand: str, model: str) -> float:
         else:
             return 0.0
 
-    # 额外惩戒无关多余词，让精准型号排最前
     extra_toks = max(0, len(full_toks) - len(q_toks))
     bonus_sub = 8.0 if query.lower().strip() in full_low else 0.0
     return round(70.0 * coverage + bonus_sub - 1.8 * extra_toks, 2)
@@ -160,7 +156,7 @@ def _fetch_phone_book(src: dict[str, str], direct: bool) -> list[tuple[dict[str,
 
 
 def discover_all_squig_sources(max_extra_711: int = 35) -> list[dict[str, str]]:
-    """可选从 https://squig.link/squigsites.json 动态扩展更多开放 711 测台。"""
+    """可选从 https://squig.link/squigsites.json 动态扩展更多开放 711 / 5128 测台。"""
     known_bases = {s["base"].rstrip("/") for s in OPEN_5128_SOURCES + OPEN_711_SOURCES}
     extras: list[dict[str, str]] = []
     try:
@@ -175,15 +171,16 @@ def discover_all_squig_sources(max_extra_711: int = 35) -> list[dict[str, str]]:
             else:
                 continue
             for db in st.get("dbs", []):
-                if db.get("type") == "IEMs":
+                if db.get("type") in ("IEMs", "5128"):
                     fld = db.get("folder", "/")
                     full_b = (base_root + fld).rstrip("/") + "/"
                     if full_b.rstrip("/") not in known_bases:
                         known_bases.add(full_b.rstrip("/"))
+                        rig_guess = "5128" if ("5128" in full_b or db.get("type") == "5128") else "711"
                         extras.append({
-                            "id": f"squig_{u}_711",
-                            "name": f"{st.get('name', u)} (IEC 711)",
-                            "rig": "711",
+                            "id": f"squig_{u}_{rig_guess}",
+                            "name": f"{st.get('name', u)} ({'B&K 5128' if rig_guess == '5128' else 'IEC 711'})",
+                            "rig": rig_guess,
                             "base": full_b,
                         })
                         if len(extras) >= max_extra_711:
@@ -222,7 +219,6 @@ def search_iem(query: str, *, include_extra_squig: bool = False, top_k: int = 25
                 fkeys = [str(x) for x in fraw] if isinstance(fraw, list) else ([str(fraw)] if fraw else [])
                 if not fkeys:
                     continue
-                # 5128 测台加权优先展示
                 rig_bonus = 6.0 if src["rig"] == "5128" else 0.0
                 dl_bonus = 3.0 if direct else 0.0
                 if "web_share_prefix" in src:
@@ -250,33 +246,38 @@ def search_iem(query: str, *, include_extra_squig: bool = False, top_k: int = 25
         "sources_responded": len(books),
         "hits": [asdict(h) for h in hits[:top_k]],
         "huihifi_manual_tip": (
-            f"HuiHiFi (https://huihifi.com/) 当前启用了防脚本 468 保护；如需融入 HuiHiFi B&K 4128C / GRAS 5010 曲线，"
-            f"请在浏览器检索『{query}』并将页面数据保存为 JSON/TXT 后通过 --local-fr 传入。"
+            f"HuiHiFi (https://huihifi.com/) 启用了防脚本 468 保护；如需使用 HuiHiFi B&K 4128C / GRAS 数据，"
+            f"请在浏览器检索『{query}』并将接口 JSON 或频响 TXT/CSV 保存后通过 --local-fr 传入（已内置原生 4128C DF 校准与 JSON 解析）。"
         ),
     }
 
 
 def parse_fr_text_table(text: str) -> tuple[np.ndarray, np.ndarray]:
-    """解析 REW / Squiglink / Hangout / AutoEq CSV/TSV/空格分隔的频响文本。"""
+    """解析 Hangout.Audio / HuiHiFi 网页复制表 / Squiglink / REW / AutoEq 的 CSV/TSV/空格频响文本。"""
     freqs: list[float] = []
     spls: list[float] = []
     for raw_ln in text.splitlines():
-        ln = raw_ln.strip()
-        if not ln or ln.startswith(("*", "#", "//")):
+        ln = raw_ln.strip().strip('"').strip("'")
+        if not ln or ln.startswith(("*", "#", "//", ";")):
             continue
-        parts = re.split(r"[\s,;]+", ln)
+        cleaned = ln.replace('"', " ").replace("'", " ")
+        parts = [p for p in re.split(r"[\s,;|]+", cleaned.strip()) if p]
         if len(parts) < 2:
             continue
         try:
-            f = float(parts[0])
-            db = float(parts[1])
-            if 5.0 <= f <= 40000.0 and math.isfinite(db):
+            f_str = parts[0].lower().rstrip("hz")
+            if f_str.endswith("k") and len(f_str) > 1:
+                f = float(f_str[:-1]) * 1000.0
+            else:
+                f = float(f_str)
+            db = float(parts[1].lower().rstrip("db"))
+            if 5.0 <= f <= 48000.0 and math.isfinite(db):
                 freqs.append(f)
                 spls.append(db)
         except ValueError:
             continue
     if len(freqs) < 25:
-        raise ValueError(f"有效频响采样点过少 ({len(freqs)} 点)，请检查输入文件格式。")
+        raise ValueError(f"有效频响采样点过少 ({len(freqs)} 点)，请确认文件包含两列 (Hz, dB) 频响数据。")
     arr_f = np.asarray(freqs, dtype=np.float64)
     arr_y = np.asarray(spls, dtype=np.float64)
     order = np.argsort(arr_f)
@@ -285,81 +286,143 @@ def parse_fr_text_table(text: str) -> tuple[np.ndarray, np.ndarray]:
     return uniq_f, arr_y[idx]
 
 
-def parse_huihifi_json(obj: dict[str, Any]) -> tuple[np.ndarray, np.ndarray, str, str]:
-    """解析 HuiHiFi 官方评估 JSON (支持 data.datas[*].project.code == 'RAW_FR' 的 children[*].dataSet 及扁平结构)。"""
-    data = obj.get("data", obj)
-    title = str(data.get("title", "HuiHiFi Local IEM"))
+def _extract_pts_array(pts: list[Any]) -> tuple[np.ndarray, np.ndarray] | None:
+    freqs: list[float] = []
+    spls: list[float] = []
+    for pt in pts:
+        try:
+            if isinstance(pt, (list, tuple)) and len(pt) >= 2:
+                f, y = float(pt[0]), float(pt[1])
+            elif isinstance(pt, dict):
+                f = float(pt.get("x", pt.get("freq", pt.get("frequency", pt.get("hz", 0)))))
+                y = float(pt.get("y", pt.get("spl", pt.get("raw", pt.get("db", 0)))))
+            else:
+                continue
+        except (ValueError, TypeError):
+            continue
+        if 5.0 <= f <= 48000.0 and math.isfinite(y):
+            freqs.append(f)
+            spls.append(y)
+    if len(freqs) < 25:
+        return None
+    arr_f = np.asarray(freqs, dtype=np.float64)
+    arr_y = np.asarray(spls, dtype=np.float64)
+    order = np.argsort(arr_f)
+    arr_f, arr_y = arr_f[order], arr_y[order]
+    uniq_f, idx = np.unique(arr_f, return_index=True)
+    return uniq_f, arr_y[idx]
+
+
+def parse_huihifi_json(obj: Any) -> tuple[np.ndarray, np.ndarray, str, str]:
+    """解析 HuiHiFi 官方评估 JSON 及通用频响 JSON（支持单声道、左右双声道自动配对平均与扁平数组）。"""
+    if isinstance(obj, list):
+        res = _extract_pts_array(obj)
+        if res is None:
+            raise ValueError("JSON 数组中有效频响采样点不足。")
+        return res[0], res[1], "Local JSON FR", "4128c"
+
+    if not isinstance(obj, dict):
+        raise ValueError("不支持的 JSON 顶层结构。")
+
+    # 兼容扁平 {"frequency": [...], "spl"/"raw": [...]} 结构
+    if "frequency" in obj or "freqs" in obj:
+        f_arr = obj.get("frequency") or obj.get("freqs") or []
+        y_arr = obj.get("spl") or obj.get("raw") or obj.get("db") or []
+        res = _extract_pts_array(list(zip(f_arr, y_arr)))
+        if res is not None:
+            rig_hint = str(obj.get("rig", "4128c")).lower()
+            rig = "5128" if "5128" in rig_hint else ("711" if "711" in rig_hint else "4128c")
+            return res[0], res[1], str(obj.get("title") or obj.get("name") or "Local JSON IEM"), rig
+
+    data = obj.get("data", obj) if isinstance(obj.get("data"), dict) else obj
+    title = str(data.get("title") or obj.get("title") or "HuiHiFi Local IEM")
     datas = data.get("datas", [])
-    pts: list[Any] = []
+    extracted_children: list[tuple[str, bool, np.ndarray, np.ndarray]] = []
+
     for item in datas:
         if not isinstance(item, dict):
             continue
         proj = item.get("project") if isinstance(item.get("project"), dict) else {}
         code = str(proj.get("code") or item.get("type") or "").upper()
         if code in ("RAW_FR", "FR"):
-            # 官方嵌套结构：children[*].dataSet = [['Freq(Hz)', 'SPL(dB)'], ['20', '98.755'], ...]
             children = item.get("children") or []
-            if children and isinstance(children[0], dict):
-                # 优先选 defaultShow == True 的默认曲线，否则取第 1 条
-                chosen_ch = next((c for c in children if c.get("defaultShow") and c.get("dataSet")), children[0])
-                pts = chosen_ch.get("dataSet") or []
-            if not pts:
-                pts = item.get("dataSet") or item.get("data") or item.get("points") or []
-            if pts:
+            for ch in children:
+                if not isinstance(ch, dict):
+                    continue
+                ds = ch.get("dataSet") or ch.get("data") or ch.get("points") or []
+                parsed = _extract_pts_array(ds)
+                if parsed is not None:
+                    ch_name = str(ch.get("title") or ch.get("name") or "")
+                    # 排除特意模拟漏气 (open/leak) 的非默认辅助线
+                    is_leak = any(k in ch_name.lower() for k in ("漏气", "非气密", "leak", "unsealed"))
+                    if not is_leak or ch.get("defaultShow"):
+                        extracted_children.append((ch_name, bool(ch.get("defaultShow")), parsed[0], parsed[1]))
+            if not extracted_children:
+                ds = item.get("dataSet") or item.get("data") or item.get("points") or []
+                parsed = _extract_pts_array(ds)
+                if parsed is not None:
+                    extracted_children.append(("RAW_FR", True, parsed[0], parsed[1]))
+            if extracted_children:
                 break
-    if not pts:
-        raise ValueError("JSON 中未找到 HuiHiFi RAW_FR 字段或 dataSet 曲线点。")
-    freqs, spls = [], []
-    for pt in pts:
-        try:
-            if isinstance(pt, (list, tuple)) and len(pt) >= 2:
-                f, y = float(pt[0]), float(pt[1])
-            elif isinstance(pt, dict):
-                f = float(pt.get("x", pt.get("freq", pt.get("hz", 0))))
-                y = float(pt.get("y", pt.get("spl", pt.get("db", 0))))
-            else:
-                continue
-        except (ValueError, TypeError):
-            continue
-        if 5.0 <= f <= 40000.0 and math.isfinite(y):
-            freqs.append(f)
-            spls.append(y)
-    if len(freqs) < 25:
-        raise ValueError("HuiHiFi JSON 中有效 RAW_FR 采样点不足。")
-    arr_f = np.asarray(freqs, dtype=np.float64)
-    arr_y = np.asarray(spls, dtype=np.float64)
-    order = np.argsort(arr_f)
-    arr_f, arr_y = arr_f[order], arr_y[order]
-    uniq_f, idx = np.unique(arr_f, return_index=True)
-    rig = "4128c" if "4128" in json.dumps(data, ensure_ascii=False) else "gras"
-    return uniq_f, arr_y[idx], title, rig
+
+    if not extracted_children:
+        for k in ("dataSet", "points", "curve", "fr"):
+            if isinstance(data.get(k), list):
+                parsed = _extract_pts_array(data[k])
+                if parsed is not None:
+                    extracted_children.append((k, True, parsed[0], parsed[1]))
+                    break
+
+    if not extracted_children:
+        raise ValueError("JSON 中未找到 HuiHiFi RAW_FR 字段或有效 (Hz, dB) 频响数组。")
+
+    # 若存在 defaultShow 的左右双声道（如 L/R 或 左/右），自动做对数网格双耳平均；否则取 defaultShow 首条
+    defaults = [c for c in extracted_children if c[1]]
+    pool = defaults if defaults else extracted_children
+    if len(pool) >= 2:
+        f_ref = pool[0][2]
+        ys = [np.interp(np.log10(f_ref), np.log10(c[2]), c[3]) for c in pool[:2]]
+        f_out, y_out = f_ref, 0.5 * (ys[0] + ys[1])
+    else:
+        f_out, y_out = pool[0][2], pool[0][3]
+
+    blob_low = json.dumps(data, ensure_ascii=False)[:6000].lower()
+    if "5128" in blob_low:
+        rig = "5128"
+    elif "4128" in blob_low or "RAW_FR" in json.dumps(data, ensure_ascii=False)[:6000]:
+        rig = "4128c"
+    else:
+        rig = "gras"
+    return f_out, y_out, title, rig
 
 
 def parse_local_fr_file(path: Path, rig_override: str | None = None) -> tuple[np.ndarray, np.ndarray, str, str]:
-    """自动识别本地 HuiHiFi JSON / AutoEq CSV / Squiglink & REW TXT 频响文件。"""
+    """自动识别本地 HuiHiFi JSON/TXT、Hangout.Audio 5128/711 TXT/CSV、AutoEq CSV 与 Squiglink/REW TXT。"""
     raw = path.read_text(encoding="utf-8", errors="replace")
     low_name = path.name.lower()
-    if path.suffix.lower() == ".json":
+    str_strip = raw.lstrip()
+    if path.suffix.lower() == ".json" or str_strip.startswith(("{", "[")):
         obj = json.loads(raw)
         f, y, title, rig = parse_huihifi_json(obj)
         return f, y, title, (rig_override or rig)
 
     f, y = parse_fr_text_table(raw)
     rig = rig_override
+    header_low = raw[:600].lower()
     if not rig:
-        if "5128" in low_name or "5128" in raw[:400].lower():
+        if any(k in low_name or k in header_low for k in ("5128", "type 4.3", "type4.3", "b&k 5128", "bk5128")):
             rig = "5128"
-        elif "4128" in low_name or "hui" in low_name:
+        elif any(k in low_name or k in header_low for k in ("4128", "huihifi", "hui_", "_hui", "毁hifi")):
             rig = "4128c"
-        elif "711" in low_name or "iec" in low_name or "coupler" in raw[:400].lower():
+        elif any(k in low_name or k in header_low for k in ("711", "iec", "coupler", "ra0045", "kb5000", "gras")):
             rig = "711"
         else:
             rig = "711"
     return f, y, path.stem, rig
 
 
-def _download_squig_pair(base_url: str, file_key: str) -> tuple[np.ndarray, np.ndarray, str] | None:
-    """下载 Squiglink 开放站点单款耳塞曲线（自动同时抓取 L/R 并平均，若仅单文件则直接读取）。"""
+def _download_squig_pair(base_url: str, file_key: str) -> tuple[np.ndarray, np.ndarray, str, float | None] | None:
+    """下载 Squiglink 开放站点单款耳塞曲线（自动同时抓取 L/R 并记录双耳声道偏差）。"""
     b = base_url.rstrip("/") + "/data/"
     got_l = got_r = None
     used_url = ""
@@ -377,18 +440,22 @@ def _download_squig_pair(base_url: str, file_key: str) -> tuple[np.ndarray, np.n
             pass
     if got_l and got_r:
         f_common = got_l[0]
+        y_l = got_l[1]
         y_r_interp = np.interp(f_common, got_r[0], got_r[1])
-        return f_common, 0.5 * (got_l[1] + y_r_interp), used_url.replace("%20R.txt", "%20L/R.txt")
+        mk = (f_common >= 100.0) & (f_common <= 8000.0)
+        d_lr = (y_l - float(np.interp(500.0, f_common, y_l))) - (y_r_interp - float(np.interp(500.0, f_common, y_r_interp)))
+        lr_mismatch = float(np.sqrt(np.mean(d_lr[mk] ** 2))) if np.any(mk) else 0.0
+        return f_common, 0.5 * (y_l + y_r_interp), used_url.replace("%20R.txt", "%20L/R.txt"), round(lr_mismatch, 3)
     if got_l:
-        return got_l[0], got_l[1], used_url
+        return got_l[0], got_l[1], used_url, None
     if got_r:
-        return got_r[0], got_r[1], used_url
+        return got_r[0], got_r[1], used_url, None
 
     u_single = b + urllib.parse.quote(file_key + ".txt")
     try:
         txt = _http_get_text(u_single, timeout=8.0)
         f, y = parse_fr_text_table(txt)
-        return f, y, u_single
+        return f, y, u_single, None
     except Exception:
         return None
 
@@ -401,10 +468,14 @@ def _align_to_grid(f_raw: np.ndarray, y_raw: np.ndarray, grid_hz: np.ndarray) ->
 
 
 def build_fallback_download_guide(query: str, hangout_refs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """当目标耳机无法自动直连抓取时，返回结构化兜底检索网址与本地 TXT/CSV/JSON 导入说明。"""
+    """当目标耳机需手动提供频响时，返回 HuiHiFi 与 Hangout.Audio 结构化导入指引。"""
     q_enc = urllib.parse.quote(query or "")
     hangout_links = [
-        {"label": f"{h['source_name']} · {h['full_name']}", "url": h["web_url"]}
+        {
+            "label": f"{h['source_name']} · {h['full_name']} (直达链接)",
+            "url": h["web_url"],
+            "how_to": f"打开后导出频响 .txt，并使用 --local-fr <文件> --rig {h['rig']} 运行",
+        }
         for h in (hangout_refs or [])
     ]
     return {
@@ -412,43 +483,48 @@ def build_fallback_download_guide(query: str, hangout_refs: list[dict[str, Any]]
         "query": query,
         "message": (
             f"未能在开放直连测台自动下载『{query}』的原始频响曲线。"
-            "请前往以下任一权威频响网站搜索该型号并导出/下载频响 .txt / .csv / .json 文件，"
-            "或直接上传你已有的频响测量文件，然后使用 `--local-fr <文件路径>` 重新运行即可自动接力完成全套极限调教！"
+            "你可以从 Hangout.Audio 或 HuiHiFi 导出该耳塞的 .txt / .csv / .json 频响数据，"
+            "然后通过 `--local-fr <文件路径>` 一键调出 v2.0 定稿『静电头戴琥珀弥散版』听感（同时生成纯软件版与 8 段硬件 EQ 协同版）！"
         ),
         "recommended_websites": [
             *hangout_links,
             {
-                "label": "Hangout.Audio / Crinacle (B&K 5128 优先)",
-                "url": "https://graph.hangout.audio/iem/5128/",
-                "how_to": "搜索耳塞型号 → 点击 Equalizer/Export 导出频响 .txt，或另存数据文件后通过 --local-fr 传入",
-            },
-            {
-                "label": "Hangout.Audio / Crinacle (IEC 711 历史全库)",
-                "url": "https://graph.hangout.audio/iem/711/",
-                "how_to": "覆盖 1,200+ 款耳塞，同样支持搜索并导出频响 .txt",
-            },
-            {
-                "label": "HuiHiFi 毁HiFi (国内 B&K 4128C / GRAS 5010 权威库)",
+                "label": "HuiHiFi 毁HiFi (国内 B&K 4128C / GRAS 权威库 · 原生一等支持)",
                 "url": "https://huihifi.com/",
-                "how_to": "在浏览器打开搜索型号（如国内新品/国产卷王），保存评测 JSON 或频响 TXT 后通过 --local-fr 传入（已内置 HuiHiFi RAW_FR JSON 解析器！）",
+                "how_to": "搜索耳塞型号 → 保存评测页面接口 JSON（含 RAW_FR）或复制/导出两列 (Hz, dB) TXT/CSV → 传入 `--local-fr your_hui.json --rig 4128c`",
+            },
+            {
+                "label": "Hangout.Audio / Crinacle (B&K 5128 权威库 · 原生一等支持)",
+                "url": "https://graph.hangout.audio/iem/5128/",
+                "how_to": "搜索耳塞型号 → 在 Graph 工具栏导出频响 .txt（支持单文件或 L.txt + R.txt 双文件同时传入）→ `--local-fr your_5128.txt --rig 5128`",
+            },
+            {
+                "label": "Hangout.Audio / Crinacle (IEC 711 1,700+ 款全库)",
+                "url": "https://graph.hangout.audio/iem/711/",
+                "how_to": "搜索耳塞型号 → 导出频响 .txt → `--local-fr your_711.txt --rig 711`",
             },
             {
                 "label": "Earphones Archive (B&K 5128 开放库)",
                 "url": f"https://earphonesarchive.squig.link/?share={q_enc}" if q_enc else "https://earphonesarchive.squig.link/",
-                "how_to": "510+ 款 B&K 5128 测量，支持直接导出曲线 .txt",
+                "how_to": "支持直接导出 B&K 5128 测量曲线 .txt",
             },
             {
                 "label": "Squiglink 全球 125+ 评测站聚合入口",
                 "url": "https://squig.link/",
-                "how_to": "可在顶部站点列表搜索各路 UP 主与评测室的 5128 / 711 实测曲线并下载 .txt",
+                "how_to": "可搜索全球各评测室的 5128 / 711 实测曲线并下载 .txt",
             },
         ],
         "supported_local_formats": [
-            "REW / Squiglink / Hangout 频响文本 (*.txt，两列或三列：Hz SPL [Phase])",
-            "AutoEq 标准 CSV (*.csv，列头 frequency,raw)",
-            "HuiHiFi 官方评估接口 JSON (*.json，自动提取 data.datas[*].RAW_FR)",
+            "HuiHiFi 官方评测接口 JSON (*.json，自动提取 RAW_FR 并配对 L/R，原生内置 B&K 4128C 弥散场基准)",
+            "Hangout.Audio / Squiglink / REW 频响文本 (*.txt，支持单文件或 `--local-fr L.txt --local-fr R.txt` 双通道输入)",
+            "AutoEq / 表格导出 CSV (*.csv，两列：frequency,raw 或 Hz,SPL)",
         ],
-        "resume_command_example": f'python3 scripts/iem_to_hifi.py run --iem "{query}" --local-fr "/path/to/your_iem_fr.txt" --rig 5128',
+        "resume_command_examples": {
+            "huihifi_4128c": f'python3 scripts/iem_to_hifi.py run --iem "{query}" --local-fr "/path/to/huihifi.json" --rig 4128c --edition both',
+            "hangout_5128": f'python3 scripts/iem_to_hifi.py run --iem "{query}" --local-fr "/path/to/hangout_5128.txt" --rig 5128 --edition both',
+            "hangout_711": f'python3 scripts/iem_to_hifi.py run --iem "{query}" --local-fr "/path/to/hangout_711.txt" --rig 711 --edition both',
+        },
+        "resume_command_example": f'python3 scripts/iem_to_hifi.py run --iem "{query}" --local-fr "/path/to/your_iem_fr.txt" --rig 5128 --edition both',
     }
 
 
@@ -461,17 +537,20 @@ def fetch_iem_bundle(
     max_online_curves: int = 8,
     n_grid: int = 1000,
 ) -> dict[str, Any]:
-    """端到端检索并拉取多源实测曲线族，同时兼容本地 HuiHiFi/Hangout/REW 文件融合。"""
+    """端到端检索并拉取多源实测曲线族，同时兼容本地 HuiHiFi / Hangout / Squiglink / REW 文件融合。"""
     grid_hz = np.geomspace(20.0, 20000.0, n_grid)
     curves: list[MeasuredCurve] = []
     search_summary: dict[str, Any] | None = None
     hangout_refs: list[dict[str, Any]] = []
+    lr_mismatches: list[float] = []
 
-    # 1. 先解析全部用户传入的本地实测曲线（最高优先级权重）
+    # 1. 先解析全部用户传入的本地实测曲线（HuiHiFi 4128C / Hangout 5128 & 711 享最高优先级权重）
+    local_parsed: list[tuple[Path, np.ndarray, str]] = []
     for lp_str in local_files or []:
         lp = Path(lp_str).expanduser().resolve()
         f, y, label, rig = parse_local_fr_file(lp, rig_override=rig_override)
         y_g = _align_to_grid(f, y, grid_hz)
+        local_parsed.append((lp, y_g, rig))
         curves.append(MeasuredCurve(
             source_id=f"local_{lp.stem}",
             source_name=f"Local File ({lp.name})",
@@ -481,15 +560,23 @@ def fetch_iem_bundle(
             n_raw_points=len(f),
             hz_min=round(float(f[0]), 2),
             hz_max=round(float(f[-1]), 2),
-            weight=1.35 if rig in ("5128", "4128c") else 1.10,
+            weight=1.45 if rig in ("5128", "4128c") else 1.20,
             fr_db_on_grid=[round(float(v), 4) for v in y_g],
         ))
+
+    # 若用户同时传入同台架 L/R 两个文件，自动记录双耳匹配度供健康度诊断
+    if len(local_parsed) == 2 and local_parsed[0][2] == local_parsed[1][2]:
+        n0, n1 = local_parsed[0][0].stem.lower(), local_parsed[1][0].stem.lower()
+        if (n0.endswith((" l", "_l", "-l")) and n1.endswith((" r", "_r", "-r"))) or (
+            n1.endswith((" l", "_l", "-l")) and n0.endswith((" r", "_r", "-r"))
+        ):
+            mk = (grid_hz >= 100.0) & (grid_hz <= 8000.0)
+            lr_mismatches.append(round(float(np.sqrt(np.mean((local_parsed[0][1][mk] - local_parsed[1][1][mk]) ** 2))), 3))
 
     # 2. 在线跨测台检索与拉取
     if query:
         search_summary = search_iem(query, include_extra_squig=include_extra_squig, top_k=30)
         all_hits = search_summary["hits"]
-        # 如果核心 12 站无命中，自动启用全网 125 站二次检索！
         dl_hits = [h for h in all_hits if h["direct_downloadable"]]
         if not dl_hits and not include_extra_squig:
             search_summary = search_iem(query, include_extra_squig=True, top_k=30)
@@ -498,7 +585,6 @@ def fetch_iem_bundle(
 
         hangout_refs = [h for h in all_hits if not h["direct_downloadable"]][:4]
 
-        # 挑选最优匹配：按最高分过滤，保留前 max_online_curves 条（优先 5128，再补充多 711 测台防单机偏差）
         if dl_hits:
             top_sc = dl_hits[0]["score"]
             chosen = [h for h in dl_hits if h["score"] >= max(62.0, top_sc - 14.0)]
@@ -508,7 +594,6 @@ def fetch_iem_bundle(
                 if h["source_id"] in seen_src:
                     continue
                 seen_src.add(h["source_id"])
-                # 每个测台最多取前 2 个变体（如不同耳套/滤网）
                 for fk in h["file_keys"][:2]:
                     selected_jobs.append((h, fk))
                     if len(selected_jobs) >= max_online_curves:
@@ -516,37 +601,42 @@ def fetch_iem_bundle(
                 if len(selected_jobs) >= max_online_curves:
                     break
 
-            def _dl_one(job: tuple[dict[str, Any], str]) -> MeasuredCurve | None:
+            def _dl_one(job: tuple[dict[str, Any], str]) -> tuple[MeasuredCurve, float | None] | None:
                 h, fk = job
                 res = _download_squig_pair(h["base_url"], fk)
                 if res is None:
                     return None
-                f, y, u = res
+                f, y, u, lrm = res
                 y_g = _align_to_grid(f, y, grid_hz)
                 w = 1.25 if h["rig"] == "5128" else 0.85
-                return MeasuredCurve(
-                    source_id=h["source_id"],
-                    source_name=h["source_name"],
-                    rig=h["rig"],
-                    label=f"{h['full_name']} [{fk}]",
-                    url_or_path=u,
-                    n_raw_points=len(f),
-                    hz_min=round(float(f[0]), 2),
-                    hz_max=round(float(f[-1]), 2),
-                    weight=w,
-                    fr_db_on_grid=[round(float(v), 4) for v in y_g],
+                return (
+                    MeasuredCurve(
+                        source_id=h["source_id"],
+                        source_name=h["source_name"],
+                        rig=h["rig"],
+                        label=f"{h['full_name']} [{fk}]",
+                        url_or_path=u,
+                        n_raw_points=len(f),
+                        hz_min=round(float(f[0]), 2),
+                        hz_max=round(float(f[-1]), 2),
+                        weight=w,
+                        fr_db_on_grid=[round(float(v), 4) for v in y_g],
+                    ),
+                    lrm,
                 )
 
             with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
-                for c in ex.map(_dl_one, selected_jobs):
-                    if c is not None:
+                for out_item in ex.map(_dl_one, selected_jobs):
+                    if out_item is not None:
+                        c, lrm = out_item
                         curves.append(c)
+                        if lrm is not None:
+                            lr_mismatches.append(lrm)
 
     if not curves:
         fallback = build_fallback_download_guide(query or "custom_iem", hangout_refs)
         raise RuntimeError(json.dumps(fallback, ensure_ascii=False, indent=2))
 
-    # 归一化权重并判断主导测台体系
     tot_w = sum(c.weight for c in curves)
     for c in curves:
         c.weight = round(c.weight / tot_w, 4)
@@ -562,6 +652,7 @@ def fetch_iem_bundle(
         "rigs_present": rigs_present,
         "grid_hz": [round(float(x), 4) for x in grid_hz],
         "curves": [asdict(c) for c in curves],
+        "measured_lr_mismatch_rmse_db": round(float(np.median(lr_mismatches)), 3) if lr_mismatches else None,
         "hangout_index_matches": hangout_refs,
         "huihifi_tip": (search_summary or {}).get("huihifi_manual_tip", ""),
     }

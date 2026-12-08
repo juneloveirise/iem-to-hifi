@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""iem=>hifi 自动 4K 深色主题全景复核图生成器（4 面板零重叠布局）。"""
+"""iem=>hifi v2.0.0 自动 4K 深色主题全景复核图生成器（含耳塞健康度预检 + 纯软件版 & 8段硬件EQ协同版双轨对照）。"""
 from __future__ import annotations
 
 from pathlib import Path
@@ -21,8 +21,9 @@ def render_4k_showcase(
     sp_res: dict[str, Any],
     gate_res: dict[str, Any],
     F: np.ndarray,
+    gate_res_codesign: dict[str, Any] | None = None,
 ) -> Path:
-    """绘制 4K 深色主题帕累托复核全景图，直观展示曲线、13 段激光居中、体积×瞬态指标与硬件 PEQ。"""
+    """绘制 v2.0.0 4K 深色主题全景复核图：直观展示多台架频响、健康度预检、激光锁芯、偶极空气光晕及纯软件/8段协同双轨曲线。"""
     plt.rcParams["font.sans-serif"] = ["PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", "DejaVu Sans"]
     plt.rcParams["axes.unicode_minus"] = False
 
@@ -40,21 +41,25 @@ def render_4k_showcase(
     tgt = eq_res["target_5128_ev"]
     eq_ev = eq_res["eq_final_ev"]
     fr_post = fr_raw + eq_ev
+    health = eq_res.get("iem_health", {})
+    h_grade = health.get("health_grade", "HEALTHY")
+    post_rmse = eq_res.get("post_eq_target_convergence_rmse_db", 0.0)
 
-    # ===== 面板 1：多源原始曲线 × 原生顺应目标 × 优化后响应 =====
+    # ===== 面板 1：HuiHiFi/Hangout 原始曲线 × 定稿琥珀静电靶 × 收敛后响应 =====
     ax1 = axes[0, 0]
-    ax1.semilogx(f_ev, tgt, color="#7f8c9a", linestyle=":", linewidth=1.7, label=f"参考听感靶 ({style} · 5128 基准)")
-    ax1.semilogx(f_ev, fr_raw, color="#ffca3a", linestyle="--", linewidth=1.9, label=f"{iem_name} 多源融合原始 FR ({len(bundle['curves'])}源)")
-    ax1.semilogx(f_ev, fr_post, color="#00d4ff", linewidth=2.5, label="iem=>hifi 原生顺应后声学响应（保留单元瞬态）")
+    ax1.semilogx(f_ev, tgt, color="#9fb1c7", linestyle=":", linewidth=1.9, label=f"v2.0 定稿参考靶 ({style} · 5128 统一坐标)")
+    ax1.semilogx(f_ev, fr_raw, color="#ffca3a", linestyle="--", linewidth=1.9, label=f"{iem_name} 跨台架融合原始 FR ({len(bundle['curves'])}源)")
+    ax1.semilogx(f_ev, fr_post, color="#00d4ff", linewidth=2.6, label=f"调校后耳膜响应 (宏观靶向 RMSE {post_rmse:.2f} dB · 纯软件≡8段协同)")
     ax1.set_xlim(22, 18500)
     ax1.set_xlabel("Frequency (Hz)", color="#e6edf5", fontsize=10)
     ax1.set_ylabel("SPL rel. 500 Hz (dB)", color="#e6edf5", fontsize=10)
-    ax1.set_title("① 多源实测 FR × 原生顺应低 Q 响应（拒做高 Q 暴力拉平）", color="#ffffff", fontsize=11.4, fontweight="bold", pad=9)
+    ax1.set_title(f"① 实测 FR × 定稿『静电头戴琥珀弥散版』靶向响应 [健康度: {h_grade}]", color="#ffffff", fontsize=11.2, fontweight="bold", pad=9)
     ax1.legend(loc="lower left", fontsize=8.2, facecolor="#10141c", edgecolor="#30394a", labelcolor="#e6edf5")
 
     # ===== 面板 2：全 13 个 1/3-Oct 临界频带写盘 FIR 真实居中 =====
     ax2 = axes[0, 1]
     w13 = gate_res["written_fir_13band_ild_db"]
+
     def _fmt_hz(tok: str) -> str:
         v = float(tok)
         if v >= 1000.0:
@@ -74,47 +79,31 @@ def render_4k_showcase(
     ax2.set_ylim(-ylim, ylim)
     ax2.set_ylabel("Written FIR Center ILD (L - R, dB)", color="#e6edf5", fontsize=10)
     ax2.set_title(
-        f"② 13 个 1/3-Oct 临界频带激光居中（250–16k max {gate_res['written_fir_max_250_16k_ild_db']:.3f} dB）",
-        color="#ffffff", fontsize=11.4, fontweight="bold", pad=9,
+        f"② 13 段 1/3-Oct + 逐音符 1/24-Oct 激光锁芯（250–16k max {gate_res['written_fir_max_250_16k_ild_db']:.3f} dB）",
+        color="#ffffff", fontsize=11.2, fontweight="bold", pad=9,
     )
     ax2.legend(loc="upper right", fontsize=8.2, facecolor="#10141c", edgecolor="#30394a", labelcolor="#e6edf5")
 
-    # ===== 面板 3：大耳三维体积 × 激光锁芯 × 极速收束核心声学画像 =====
+    # ===== 面板 3：大耳三维体积 × 快收静电网罩偶极光晕 × 极速收束画像 =====
     ax3 = axes[1, 0]
     w_boost = float(sp_res.get("side_stereo_width_boost_db", 0.0))
-    if w_boost > 0.05:
-        cats = ["侧场宽度\nWidth×8", "侧场中频\nSideMid%", "侧场空气\nSideAir%×3", "人声锁芯\nVCore×15", "低中收束\nT20 (ms)"]
-        vals3 = [
-            w_boost * 8.0,
-            sp_res["mid_500_2000hz_ASW_pct"],
-            sp_res["air_5k_13k5_ASW_pct"] * 3.0,
-            sp_res["vocal_core_1k_3k6_IACC"] * 15.0,
-            sp_res["e2e_lowmid_t20_ms"],
-        ]
-        txts3 = [
-            f"+{w_boost:.2f}dB",
-            f"{sp_res['mid_500_2000hz_ASW_pct']:.1f}%",
-            f"{sp_res['air_5k_13k5_ASW_pct']:.1f}%",
-            f"{sp_res['vocal_core_1k_3k6_IACC']:.3f}",
-            f"{sp_res['e2e_lowmid_t20_ms']:.2f}ms",
-        ]
-    else:
-        cats = ["胸腔弥散\nChestASW%", "中频体积\nMidASW%", "高频空气\nAirASW%×3", "人声锁芯\nVCore×15", "低中收束\nT20 (ms)"]
-        vals3 = [
-            sp_res["chest_180_650hz_ASW_pct"],
-            sp_res["mid_500_2000hz_ASW_pct"],
-            sp_res["air_5k_13k5_ASW_pct"] * 3.0,
-            sp_res["vocal_core_1k_3k6_IACC"] * 15.0,
-            sp_res["e2e_lowmid_t20_ms"],
-        ]
-        txts3 = [
-            f"{sp_res['chest_180_650hz_ASW_pct']:.1f}%",
-            f"{sp_res['mid_500_2000hz_ASW_pct']:.1f}%",
-            f"{sp_res['air_5k_13k5_ASW_pct']:.1f}%",
-            f"{sp_res['vocal_core_1k_3k6_IACC']:.3f}",
-            f"{sp_res['e2e_lowmid_t20_ms']:.2f}ms",
-        ]
-    cols3 = ["#00d4ff", "#2ec4b6", "#72efdd", "#ffca3a", "#ff9f1c"]
+    halo_db = float(sp_res.get("estat_dipole_halo_2p2_9p5ms_db", -30.0))
+    cats = ["侧场宽度\nWidth×8", "中频空间\nSideMid%", "静电空气\nSideAir%×3", "近耳偶极光晕\n(45+Halo dB)", "人声锁芯\nVCore×15"]
+    vals3 = [
+        max(0.5, w_boost * 8.0),
+        sp_res["mid_500_2000hz_ASW_pct"],
+        sp_res["air_5k_13k5_ASW_pct"] * 3.0,
+        max(1.0, 45.0 + halo_db),
+        sp_res["vocal_core_1k_3k6_IACC"] * 15.0,
+    ]
+    txts3 = [
+        f"+{w_boost:.2f}dB",
+        f"{sp_res['mid_500_2000hz_ASW_pct']:.1f}%",
+        f"{sp_res['air_5k_13k5_ASW_pct']:.1f}%",
+        f"{halo_db:.1f}dB",
+        f"{sp_res['vocal_core_1k_3k6_IACC']:.3f}",
+    ]
+    cols3 = ["#00d4ff", "#2ec4b6", "#72efdd", "#f4a261", "#ffca3a"]
     x3 = np.arange(len(cats))
     bars = ax3.bar(x3, vals3, width=0.52, color=cols3, alpha=0.92)
     for bar, v, t in zip(bars, vals3, txts3):
@@ -122,57 +111,59 @@ def render_4k_showcase(
     ax3.set_xticks(x3)
     ax3.set_xticklabels(cats, fontsize=8.8, color="#e6edf5")
     ax3.set_ylim(0, max(vals3) * 1.28)
-    ax3.set_ylabel("Spatial / Lock / Speed Profile", color="#e6edf5", fontsize=10)
+    ax3.set_ylabel("Spatial / Dipole Halo / Lock Profile", color="#e6edf5", fontsize=10)
     ax3.set_title(
-        f"③ MirrorLock 零偏侧场正交 2×2：三维体积 × 激光锁芯 × 极速收束（AzStd {sp_res['azimuth_13pan_ild_std_db']:.3f} dB）",
-        color="#ffffff", fontsize=11.2, fontweight="bold", pad=9,
+        f"③ MirrorLock 丝绒厅堂 × 2.25–9ms 快收静电网罩偶极光晕（AzStd {sp_res['azimuth_13pan_ild_std_db']:.3f} dB）",
+        color="#ffffff", fontsize=11.1, fontweight="bold", pad=9,
     )
 
-    # ===== 面板 4：电学 EQ × 超低 Q 硬件 PEQ 拟合 × 七道硬门禁全绿总账 =====
+    # ===== 面板 4：纯软件完整曲线 vs 8 段硬件 PEQ + 软件协同解耦残差 × 双版本七门禁总账 =====
     ax4 = axes[1, 1]
     fp = np.geomspace(22.0, min(18500.0, float(F[-1]) * 0.44), 600)
     eq_p = np.interp(fp, F, eq_res["eq_final_F"])
-    hw_p = np.interp(fp, F, eq_res["hardware_peq"]["_mag_full_rel500"])
+    hw_p = np.interp(fp, F, eq_res["hardware_peq"]["_mag_full_exact"])
+    co_p = np.interp(fp, F, eq_res.get("eq_hw_codesign_F", eq_res["eq_final_F"] - eq_res["hardware_peq"]["_mag_full_exact"]))
     ax4.axhline(0.0, color="#6c7a89", linewidth=0.9)
-    ax4.semilogx(fp, eq_p, color="#00d4ff", linewidth=2.4, label="原生顺应最小相位电学曲线")
+    ax4.semilogx(fp, eq_p, color="#00d4ff", linewidth=2.5, label="方案 A · 纯软件版完整电学 EQ (无需硬件 EQ)")
     ax4.semilogx(
-        fp, hw_p, color="#2ec4b6", linestyle="-.", linewidth=1.7,
-        label=f"超低 Q {eq_res['hardware_peq']['n_bands']} 段硬件 PEQ (RMSE {eq_res['hardware_peq']['standalone_rmse_db']:.3f} dB)",
+        fp, hw_p, color="#2ec4b6", linestyle="-.", linewidth=1.8,
+        label=f"方案 B · {eq_res['hardware_peq']['n_bands']} 段超低 Q 硬件 PEQ (RMSE {eq_res['hardware_peq']['standalone_rmse_db']:.3f} dB)",
     )
+    ax4.semilogx(fp, co_p, color="#ff9f1c", linestyle="--", linewidth=1.6, label="方案 B · 协同版软件残差 EQ (H_sw + H_hw ≡ 100% 方案 A)")
     ax4.set_xlim(22, 18500)
-    y_lo = min(-4.5, float(np.min(eq_p)) - 1.2)
-    y_hi = max(5.2, float(np.max(eq_p)) + 2.6)
+    y_lo = min(-5.0, float(np.min(eq_p)) - 1.4, float(np.min(co_p)) - 1.0)
+    y_hi = max(5.8, float(np.max(eq_p)) + 3.2)
     ax4.set_ylim(y_lo, y_hi)
     ax4.set_xlabel("Frequency (Hz)", color="#e6edf5", fontsize=10)
-    ax4.set_ylabel("Electrical EQ Gain rel. 500 Hz (dB)", color="#e6edf5", fontsize=10)
+    ax4.set_ylabel("Electrical EQ Gain (dB)", color="#e6edf5", fontsize=10)
 
     tm = eq_res["transients"]
     he = eq_res["holdout_ears_final"]
-    all_ok = gate_res.get("all_7_gates_passed", gate_res["all_6_gates_passed"])
-    g_ok = "ALL 7 GATES PASS" if all_ok else "CHECK FAILED GATES"
+    pure_ok = gate_res.get("all_7_gates_passed", gate_res["all_6_gates_passed"])
+    co_ok = gate_res_codesign.get("all_7_gates_passed", True) if gate_res_codesign else True
+    g_ok = "BOTH EDITIONS ALL 7 GATES PASS" if (pure_ok and co_ok) else "CHECK FAILED GATES"
     e02 = gate_res.get("written_fir_e02_direct_pct", 0.0)
-    lag_l = gate_res.get("written_fir_body_200_1k_lag_L_ms", 0.0)
-    lag_r = gate_res.get("written_fir_body_200_1k_lag_R_ms", 0.0)
-    split_ms = gate_res.get("written_fir_vocal_240_4500_lr_split_ms", 0.0)
     s24 = gate_res.get("written_fir_130_3k6_per_note_1_24oct_max_db", 0.0)
-    haas = gate_res.get("written_fir_vocal_haas_0_20ms_max_db", 0.0)
+    co_pre_txt = (
+        f" | 8-Band Co-Design Preamp {gate_res_codesign['preamp_db']:+.2f}dB (8xTP {gate_res_codesign['worst_adversarial_8x_dbtp']:+.2f}dBTP)"
+        if gate_res_codesign else ""
+    )
     box = (
-        f"iem=>hifi v1.3.0 7-Gate MirrorLock Signoff [{g_ok}]:\n"
-        f"• Gate-7 Coherent : E(0.2ms) {e02:.2f}% | 200-1k Lag {lag_l:.2f}/{lag_r:.2f}ms | Split {split_ms:.3f}ms | CSD {tm['csd_t30_hf_us']:.1f}us\n"
-        f"• Zero-Shift Lock : Per-Note 1/24 {s24:.4f}dB | Haas 0-20ms {haas:.4f}dB | AzStd {sp_res['azimuth_13pan_ild_std_db']:.3f}dB | Comb 0.000dB\n"
-        f"• 5000-Ear Mask   : HiSMR {he['smr_treble_8k_16k2_mean_db']:.3f}dB (P10 {he['smr_treble_8k_16k2_p10_db']:.3f}) | Sib {he['true_sibilance_p95_db']:+.2f}dB | GD60 {tm['gd_60hz_ms']:.2f}ms\n"
-        f"• Safety & Power  : Preamp {gate_res['preamp_db']:+.2f}dB (Margin +{gate_res['worst_case_margin_db']:.2f}dB) | 8xTP {gate_res['worst_adversarial_8x_dbtp']:+.2f}dBTP | IMD {gate_res['worst_twotone_imd_dbc']:.1f}dBc"
+        f"iem=>hifi v2.0.0 Dual-Edition 7-Gate Signoff [{g_ok}]:\n"
+        f"• Pure-SW Edition : Preamp {gate_res['preamp_db']:+.2f}dB (Margin +{gate_res['worst_case_margin_db']:.2f}dB, 8xTP {gate_res['worst_adversarial_8x_dbtp']:+.2f}dBTP){co_pre_txt}\n"
+        f"• Electrostatic   : CSD T30 {tm['csd_t30_hf_us']:.1f}us | E(0.2ms) {e02:.2f}% | Dipole Halo [2.25,9ms] {halo_db:.1f}dB (10-25ms {sp_res.get('estat_late_10_25ms_floor_db', -55):.1f}dB)\n"
+        f"• Zero-Shift Lock : Per-Note 1/24 {s24:.4f}dB | AzStd {sp_res['azimuth_13pan_ild_std_db']:.3f}dB | HiSMR {he['smr_treble_8k_16k2_mean_db']:.2f}dB | Sib {he['true_sibilance_p95_db']:+.2f}dB"
     )
     ax4.text(
-        0.02, 0.97, box, transform=ax4.transAxes, va="top", ha="left", fontsize=7.4, color="#e6edf5",
+        0.02, 0.97, box, transform=ax4.transAxes, va="top", ha="left", fontsize=7.3, color="#e6edf5",
         bbox=dict(boxstyle="round,pad=0.4", facecolor="#10141c", edgecolor="#30394a", alpha=0.94),
     )
-    ax4.set_title("④ 电学 EQ × 专属超低 Q 硬件 PEQ × 七道硬门禁审计总账", color="#ffffff", fontsize=11.4, fontweight="bold", pad=9)
-    ax4.legend(loc="lower right", fontsize=8.0, facecolor="#10141c", edgecolor="#30394a", labelcolor="#e6edf5")
+    ax4.set_title("④ 纯软件直通版 vs 8 段硬件 EQ 协同解耦版 × 七道硬门禁双签审计", color="#ffffff", fontsize=11.2, fontweight="bold", pad=9)
+    ax4.legend(loc="lower right", fontsize=7.8, facecolor="#10141c", edgecolor="#30394a", labelcolor="#e6edf5")
 
     fig.suptitle(
-        f"iem=>hifi v1.3.0 · {iem_name} ({style}) MirrorLock Side-Orthogonal × 2×2 Headstage 4K Showcase",
-        color="#ffffff", fontsize=14.4, fontweight="bold", y=0.985,
+        f"iem=>hifi v2.0.0 · {iem_name} ({style}) Velvet-Amber Electrostatic Over-Ear Reference · Dual-Edition 4K Showcase",
+        color="#ffffff", fontsize=14.0, fontweight="bold", y=0.985,
     )
     plt.tight_layout(rect=[0, 0, 1, 0.96])
     out_png.parent.mkdir(parents=True, exist_ok=True)
