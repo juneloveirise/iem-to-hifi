@@ -110,7 +110,7 @@ def _export_2x2_software_bundle(
         "devices": {
             "samplerate": fs,
             "chunksize": 512 if fs <= 48000 else 1024,
-            "target_level": 1536 if fs <= 48000 else 3072,
+            "target_level": 2048 if fs <= 48000 else 4096,
             "enable_rate_adjust": True,
             "volume_limit": 0,
             "capture": cap_blk,
@@ -228,14 +228,15 @@ def _export_hw_peq_files(
 
     co_hw_pre = round(float(codesign_hw_pregain_db), 2)
     peq_lines = [
-        f"# iem=>hifi v2.2.0 Ultra-Low-Q {nb}-Band Hardware PEQ for {iem_name} ({style})",
-        f"# Fit Accuracy: RMSE {hw_clean['standalone_rmse_db']:.4f} dB (Max Err: {hw_clean['standalone_max_err_db']:.4f} dB)",
+        f"# iem=>hifi v2.2.0 Anti-Hiss Hot-SNR Ultra-Low-Q {nb}-Band Hardware PEQ for {iem_name} ({style})",
+        f"# Fit Accuracy: RMSE {hw_clean['standalone_rmse_db']:.4f} dB (Max Err: {hw_clean['standalone_max_err_db']:.4f} dB) | HF Boost Capped <= +4.5 dB for Zero Dongle Hiss",
         "# IMPORTANT: Negative-gain bands are ordered FIRST (Slots 1..) to prevent fixed-point DSP intermediate clipping.",
-        f"# [Mode B1 · 电脑+硬件 {nb} 段 EQ 协同省余量模式]: Pair with `hw_{nb}band_codesign` CamillaDSP/EqualizerAPO 2x2 config (PC Software Preamp = {codesign_preamp_db if codesign_preamp_db is not None else standalone_pre_est:+.2f} dB).",
-        f"#   - For 100% 0 dBFS full-scale DAC output protection: set Hardware Pre-gain = {co_hw_pre:+.2f} dB.",
-        "#   - On 32-bit float DSP dongles with post-DSP hardware volume attenuation (e.g., MOONDROP MOONRIVER 3 水解3 at normal listening volume): Hardware Pre-gain = 0.0 dB is also clip-free!",
-        f"# [Mode B2 · 手机直插便携单用]: If used standalone on a phone without PC software Preamp, set Hardware Pre-gain = {standalone_pre_est:+.2f} dB.",
-        f"Preamp: {co_hw_pre:+.2f} dB",
+        f"# [Mode B1 · 电脑+硬件 {nb} 段 EQ 协同热电平零底噪模式]: Pair with `hw_{nb}band_codesign` 2x2 config (Hot PC USB Preamp = {codesign_preamp_db if codesign_preamp_db is not None else standalone_pre_est:+.2f} dB).",
+        "#   - RECOMMENDED for 32-bit float DSP dongles with post-DSP analog/hardware volume buttons (e.g., MOONDROP MOONRIVER 3 水解3, Dawn Pro, FreeDSP, KA13/17):",
+        "#     Keep macOS/Windows system & BlackHole digital volume at 100% (0 dB), set Hardware Pre-gain = 0.0 dB, and control loudness ONLY on the dongle's hardware volume buttons (maximizes DAC input SNR & eliminates low-level DAC hiss!).",
+        f"#   - Only for fixed 0 dBFS line-out DACs without hardware volume attenuation: set Hardware Pre-gain = {co_hw_pre:+.2f} dB.",
+        f"# [Mode B2 · 手机直插便携单用]: If used standalone on a phone without PC software Preamp, set Hardware Pre-gain = {standalone_pre_est:+.2f} dB (or 0.0 dB when listening below max hardware volume on 32-bit float dongles).",
+        "Preamp: 0.00 dB",
     ]
     for b in hw_clean["bands_ordered_for_zero_intermediate_clipping"]:
         peq_lines.append(f"Filter {b['slot']}: ON PK Fc {b['freq_hz']} Hz Gain {b['gain_db']:+.1f} dB Q {b['q']:.2f}")

@@ -88,6 +88,167 @@ def _macos_set_output(dev: str) -> None:
         raise RuntimeError(f"切换默认输出失败 ({dev}): {r.stderr.strip() or r.stdout.strip()}")
 
 
+def _macos_coreaudio_stream_bitdepths(lock_device: str | None = None, target_rate: float | None = None) -> dict[str, Any]:
+    """查询（并在指定 lock_device 时自动升格锁定）macOS CoreAudio 输出设备的物理 USB 流位深 (32-bit > 24-bit)，根除 16-bit 截断量化底噪。"""
+    try:
+        import ctypes
+        import ctypes.util
+
+        ca_lib = ctypes.util.find_library("CoreAudio")
+        cf_lib = ctypes.util.find_library("CoreFoundation")
+        if not ca_lib or not cf_lib:
+            return {}
+        ca = ctypes.cdll.LoadLibrary(ca_lib)
+        cf = ctypes.cdll.LoadLibrary(cf_lib)
+        cf.CFStringGetCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_uint32]
+
+        class _Addr(ctypes.Structure):
+            _fields_ = [("mSelector", ctypes.c_uint32), ("mScope", ctypes.c_uint32), ("mElement", ctypes.c_uint32)]
+
+        class _ASBD(ctypes.Structure):
+            _fields_ = [
+                ("mSampleRate", ctypes.c_double),
+                ("mFormatID", ctypes.c_uint32),
+                ("mFormatFlags", ctypes.c_uint32),
+                ("mBytesPerPacket", ctypes.c_uint32),
+                ("mFramesPerPacket", ctypes.c_uint32),
+                ("mBytesPerFrame", ctypes.c_uint32),
+                ("mChannelsPerFrame", ctypes.c_uint32),
+                ("mBitsPerChannel", ctypes.c_uint32),
+                ("mReserved", ctypes.c_uint32),
+            ]
+
+        class _Range(ctypes.Structure):
+            _fields_ = [("mMinimum", ctypes.c_double), ("mMaximum", ctypes.c_double)]
+
+        class _RangedASBD(ctypes.Structure):
+            _fields_ = [("mFormat", _ASBD), ("mSampleRateRange", _Range)]
+
+        def _fcc(s: str) -> int:
+            return struct.unpack(">I", s.encode("ascii"))[0]
+
+        sz = ctypes.c_uint32(0)
+        a_dev = _Addr(_fcc("dev#"), _fcc("glob"), 0)
+        if ca.AudioObjectGetPropertyDataSize(1, ctypes.byref(a_dev), 0, None, ctypes.byref(sz)) != 0 or sz.value < 4:
+            return {}
+        devs = (ctypes.c_uint32 * (sz.value // 4))()
+        if ca.AudioObjectGetPropertyData(1, ctypes.byref(a_dev), 0, None, ctypes.byref(sz), ctypes.byref(devs)) != 0:
+            return {}
+
+        info: dict[str, Any] = {}
+        for d in devs:
+            cfstr = ctypes.c_void_p()
+            s1 = ctypes.c_uint32(ctypes.sizeof(cfstr))
+            if ca.AudioObjectGetPropertyData(d, ctypes.byref(_Addr(_fcc("lnam"), _fcc("glob"), 0)), 0, None, ctypes.byref(s1), ctypes.byref(cfstr)) != 0:
+                continue
+            buf = ctypes.create_string_buffer(256)
+            cf.CFStringGetCString(cfstr, buf, 256, 0x08000100)
+            nm = buf.value.decode("utf-8", "replace")
+            a_stm = _Addr(_fcc("stm#"), _fcc("outp"), 0)
+            ss = ctypes.c_uint32(0)
+            ca.AudioObjectGetPropertyDataSize(d, ctypes.byref(a_stm), 0, None, ctypes.byref(ss))
+            if ss.value < 4:
+                continue
+            stms = (ctypes.c_uint32 * (ss.value // 4))()
+            ca.AudioObjectGetPropertyData(d, ctypes.byref(a_stm), 0, None, ctypes.byref(ss), ctypes.byref(stms))
+            st = stms[0]
+            pfmt = _ASBD()
+            spf = ctypes.c_uint32(ctypes.sizeof(_ASBD))
+            if ca.AudioObjectGetPropertyData(st, ctypes.byref(_Addr(_fcc("pft "), _fcc("glob"), 0)), 0, None, ctypes.byref(spf), ctypes.byref(pfmt)) != 0:
+                continue
+
+            a_pfts = _Addr(_fcc("pfta"), _fcc("glob"), 0)
+            spfts = ctypes.c_uint32(0)
+            ca.AudioObjectGetPropertyDataSize(st, ctypes.byref(a_pfts), 0, None, ctypes.byref(spfts))
+            nf = spfts.value // ctypes.sizeof(_RangedASBD)
+            max_avail_bits = int(pfmt.mBitsPerChannel)
+            if nf > 0:
+                arr = (_RangedASBD * nf)()
+                ca.AudioObjectGetPropertyData(st, ctypes.byref(a_pfts), 0, None, ctypes.byref(spfts), ctypes.byref(arr))
+                want_r = float(target_rate) if target_rate else float(pfmt.mSampleRate)
+                cands = [
+                    it.mFormat
+                    for it in arr
+                    if abs(it.mFormat.mSampleRate - want_r) < 1.0
+                    or (it.mSampleRateRange.mMinimum <= want_r <= it.mSampleRateRange.mMaximum)
+                ]
+                if cands:
+                    cands.sort(key=lambda f: (f.mBitsPerChannel, 1 if f.mFormatFlags == 0xC else 0), reverse=True)
+                    max_avail_bits = int(cands[0].mBitsPerChannel)
+                    if lock_device and (nm == lock_device or lock_device.lower() in nm.lower()):
+                        if int(pfmt.mBitsPerChannel) < max_avail_bits or abs(pfmt.mSampleRate - want_r) > 1.0:
+                            best = cands[0]
+                            best.mSampleRate = want_r
+                            ca.AudioObjectSetPropertyData(
+                                st, ctypes.byref(_Addr(_fcc("pft "), _fcc("glob"), 0)), 0, None, ctypes.sizeof(_ASBD), ctypes.byref(best)
+                            )
+                            time.sleep(0.20)
+                            ca.AudioObjectGetPropertyData(st, ctypes.byref(_Addr(_fcc("pft "), _fcc("glob"), 0)), 0, None, ctypes.byref(spf), ctypes.byref(pfmt))
+
+            info[nm] = {
+                "physical_sample_rate_hz": float(pfmt.mSampleRate),
+                "physical_bits_per_channel": int(pfmt.mBitsPerChannel),
+                "max_supported_bits_at_rate": max_avail_bits,
+            }
+        return info
+    except Exception:
+        return {}
+
+
+def _macos_probe_coreaudio_volumes() -> dict[str, dict[str, float]]:
+    """只读读取 macOS CoreAudio 各输出设备 UAC 数字音量标量 (0.0~1.0)，排查数字侧被压低引发的 DAC 低电平底噪。"""
+    try:
+        import ctypes
+        import ctypes.util
+
+        ca_lib = ctypes.util.find_library("CoreAudio")
+        cf_lib = ctypes.util.find_library("CoreFoundation")
+        if not ca_lib or not cf_lib:
+            return {}
+        ca = ctypes.cdll.LoadLibrary(ca_lib)
+        cf = ctypes.cdll.LoadLibrary(cf_lib)
+        cf.CFStringGetCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_uint32]
+
+        class _Addr(ctypes.Structure):
+            _fields_ = [("mSelector", ctypes.c_uint32), ("mScope", ctypes.c_uint32), ("mElement", ctypes.c_uint32)]
+
+        def _fcc(s: str) -> int:
+            return struct.unpack(">I", s.encode("ascii"))[0]
+
+        addr = _Addr(_fcc("dev#"), _fcc("glob"), 0)
+        sz = ctypes.c_uint32(0)
+        if ca.AudioObjectGetPropertyDataSize(1, ctypes.byref(addr), 0, None, ctypes.byref(sz)) != 0 or sz.value < 4:
+            return {}
+        n = sz.value // 4
+        devs = (ctypes.c_uint32 * n)()
+        if ca.AudioObjectGetPropertyData(1, ctypes.byref(addr), 0, None, ctypes.byref(sz), ctypes.byref(devs)) != 0:
+            return {}
+
+        out: dict[str, dict[str, float]] = {}
+        for d in devs:
+            a_nm = _Addr(_fcc("lnam"), _fcc("glob"), 0)
+            cfstr = ctypes.c_void_p()
+            s1 = ctypes.c_uint32(ctypes.sizeof(cfstr))
+            if ca.AudioObjectGetPropertyData(d, ctypes.byref(a_nm), 0, None, ctypes.byref(s1), ctypes.byref(cfstr)) != 0:
+                continue
+            buf = ctypes.create_string_buffer(256)
+            cf.CFStringGetCString(cfstr, buf, 256, 0x08000100)
+            nm = buf.value.decode("utf-8", "replace")
+            vols: dict[str, float] = {}
+            for el in (0, 1, 2):
+                av = _Addr(_fcc("volm"), _fcc("outp"), el)
+                if ca.AudioObjectHasProperty(d, ctypes.byref(av)):
+                    val = ctypes.c_float(0.0)
+                    sv = ctypes.c_uint32(4)
+                    if ca.AudioObjectGetPropertyData(d, ctypes.byref(av), 0, None, ctypes.byref(sv), ctypes.byref(val)) == 0:
+                        vols[f"ch{el}_scalar"] = round(float(val.value), 4)
+            if vols:
+                out[nm] = vols
+        return out
+    except Exception:
+        return {}
+
+
 def _macos_probe_coreaudio_rates() -> dict[str, Any]:
     """用 macOS 自带 system_profiler 只读探测各音频设备与当前采样率（零额外工具依赖）。"""
     r = _run(["system_profiler", "SPAudioDataType", "-json"], timeout=10.0)
@@ -236,6 +397,26 @@ def probe_audio_environment() -> dict[str, Any]:
         except Exception:
             pass
 
+        ca_vols = _macos_probe_coreaudio_volumes()
+        ca_bits = _macos_coreaudio_stream_bitdepths()
+        hiss_warnings: list[str] = []
+        if rec_pb and rec_pb in ca_bits:
+            cur_b = ca_bits[rec_pb]["physical_bits_per_channel"]
+            max_b = ca_bits[rec_pb]["max_supported_bits_at_rate"]
+            if cur_b <= 16 and max_b >= 24:
+                hiss_warnings.append(
+                    f"检测到输出设备『{rec_pb}』当前处于 {cur_b}-bit 物理 USB 模式（最高支持 {max_b}-bit），"
+                    "无抖动 16-bit 截断会在弱奏下产生持续垫底的颗粒量化底噪！运行 `deploy start` 将自动为您升格锁定至最高 32/24-bit 物理流。"
+                )
+        for check_dev in (bh, rec_pb):
+            if check_dev and check_dev in ca_vols:
+                min_sc = min(ca_vols[check_dev].values())
+                if min_sc < 0.98:
+                    hiss_warnings.append(
+                        f"检测到『{check_dev}』macOS 数字音量未满格 ({min_sc * 100:.1f}%)，会压低进入 DAC 的数字信噪比并在高敏 IEM 上暴露低电平底噪！"
+                        f"建议在『音频 MIDI 设置』中将『{check_dev}』输出滑块拉至 100% (0 dB)，仅用解码耳放硬件按键/旋钮控音量。"
+                    )
+
         return {
             "os": "macOS",
             "ready_for_one_click_deploy": len(missing) == 0 and rec_pb is not None,
@@ -245,6 +426,9 @@ def probe_audio_environment() -> dict[str, Any]:
             "recommended_samplerate_hz": rec_sr,
             "all_output_devices": outs,
             "coreaudio_device_details": ca_info,
+            "coreaudio_physical_bitdepths": ca_bits,
+            "coreaudio_digital_volumes": ca_vols,
+            "anti_hiss_gain_staging_warnings": hiss_warnings,
             "tools": {"camilladsp": cam, "SwitchAudioSource": sw},
             "missing_dependencies": missing,
             "one_click_install_commands": install_cmds,
@@ -365,6 +549,8 @@ def deploy_start(
             raise RuntimeError(f"未检测到可用耳机/DAC 输出设备，请插入耳机或用 --playback-device 指定（当前设备: {env['all_output_devices']}）")
 
         STATE_DIR.mkdir(parents=True, exist_ok=True)
+        # 启动 CamillaDSP 前自动将播放 USB DAC 物理流锁定至最高位深 (32-bit / 24-bit)，彻底根除 16-bit USB 截断量化底噪！
+        bit_lock = _macos_coreaudio_stream_bitdepths(lock_device=pb, target_rate=float(samplerate))
         LIVE_YML.write_text(_render_yaml_with_devices(yaml_or_eapo_path.resolve(), cap, pb), encoding="utf-8")
         chk = _run([cam, "--check", str(LIVE_YML)])
         if chk.returncode != 0:
@@ -409,6 +595,7 @@ def deploy_start(
             "clipped_samples": ws.get("GetClippedSamples", {}).get("value"),
             "capture_device": cap,
             "playback_device": pb,
+            "playback_physical_stream": bit_lock.get(pb),
             "system_volume_touched": False,
             "note": "系统音量未做任何改动；听完执行 `deploy stop` 可安全停机并恢复默认输出。",
         }

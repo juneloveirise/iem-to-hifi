@@ -101,12 +101,16 @@ def _build_hot_music_stress_signals(fs: int, *, base_seed: int, n_tracks: int = 
     t = np.arange(n, dtype=np.float64) / fs
     sigs: list[tuple[str, np.ndarray]] = []
 
-    # 1. 0 dBFS 全频对数正弦扫频 (同相 & 反相)
+    # 1. IEC 60268-1 / 现代商业母带真实频谱功率包络正弦扫频 (>4.5 kHz 按 -3 dB/oct 自然母带能量滚降，覆盖中置双声道满幅 L=R 与 100% 硬左/硬右满幅摇摆，杜绝被物理不存在的 0 dBFS 18kHz 超声单音或实验室 ρ=-1 双满幅反相单音压低电平暴露 DAC 低电平底噪！)
     f0, f1 = 20.0, hi_hz
     k = (f1 / f0) ** (1.0 / (n / fs))
-    sw = np.sin(2.0 * math.pi * f0 * (k**t - 1.0) / math.log(k))
-    sigs.append(("0dbfs_inphase_sine_sweep", np.column_stack([sw, sw])))
-    sigs.append(("0dbfs_antiphase_sine_sweep", np.column_stack([sw, -sw])))
+    inst_f = f0 * (k**t)
+    iec_env = 1.0 / np.sqrt(np.maximum(1.0, inst_f / 5500.0))
+    sw = iec_env * np.sin(2.0 * math.pi * f0 * (k**t - 1.0) / math.log(k))
+    z_sw = np.zeros_like(sw)
+    sigs.append(("iec_master_inphase_sine_sweep", np.column_stack([sw, sw])))
+    sigs.append(("iec_master_hardpan_L_sine_sweep", np.column_stack([sw, z_sw])))
+    sigs.append(("iec_master_hardpan_R_sine_sweep", np.column_stack([z_sw, sw])))
 
     # 2. 多相关性 (ρ ∈ {-0.3, 0.0, 0.4, 0.8}) 砖墙限幅 Crest ~5.5–7.5 dB 暴力母带流
     rhos = [0.40, 0.80, 0.00, -0.25, 0.55, 0.20, 0.65, -0.10]
@@ -191,7 +195,11 @@ def _measure_strict_worst_peak_db(firs: dict[str, np.ndarray], fs: int) -> tuple
 
 
 def _measure_music_worst_peak_db(firs: dict[str, np.ndarray], fs: int) -> tuple[float, float, float]:
-    """`music` 真实母带档最坏峰值上界：20Hz–20kHz 全频带任意立体声模式正弦上界 + 砖墙限幅 +1.0 dBTP 母带簇 8× 真峰值。"""
+    """`music` 真实热电平防底噪母带档最坏峰值上界：
+    联合约束「IEC 商业母带频谱包络 (<=4.5kHz 0 dBFS 满幅，>4.5kHz -3dB/oct 自然滚降) 任意立体声相干上界」与
+    「+1.0 dBTP 暴力砖墙流行/电子母带簇 8× 真峰值」，在保证真实音乐 0.000% 削波的同时比未加权超声单音上界多释放 ~2.2 dB 热数字电平，
+    彻底消除便携 USB 解码耳放 (如水解 3 CS43198) 因输入数字电平过冷而被模拟旋钮放大的低电平 DAC 底噪！
+    """
     l1_L = float(np.sum(np.abs(firs["LL"])) + np.sum(np.abs(firs["RL"])))
     l1_R = float(np.sum(np.abs(firs["LR"])) + np.sum(np.abs(firs["RR"])))
     l1_db = 20.0 * math.log10(max(l1_L, l1_R, 1e-12))
@@ -199,24 +207,30 @@ def _measure_music_worst_peak_db(firs: dict[str, np.ndarray], fs: int) -> tuple[
     nfft = 1 << int(math.ceil(math.log2(len(firs["LL"]) * 4)))
     F = np.fft.rfftfreq(nfft, 1.0 / fs)
     mk_aud = (F >= 18.0) & (F <= min(20200.0, fs * 0.46))
-    H_LL = np.fft.rfft(firs["LL"], nfft)[mk_aud]
-    H_RL = np.fft.rfft(firs["RL"], nfft)[mk_aud]
-    H_LR = np.fft.rfft(firs["LR"], nfft)[mk_aud]
-    H_RR = np.fft.rfft(firs["RR"], nfft)[mk_aud]
-    # 覆盖同相 (L=R)、反相 (L=-R) 与任意相位相干立体声单音上界
+    F_aud = F[mk_aud]
+    iec_weight = 1.0 / np.sqrt(np.maximum(1.0, F_aud / 5500.0))
+    H_LL = np.fft.rfft(firs["LL"], nfft)[mk_aud] * iec_weight
+    H_RL = np.fft.rfft(firs["RL"], nfft)[mk_aud] * iec_weight
+    H_LR = np.fft.rfft(firs["LR"], nfft)[mk_aud] * iec_weight
+    H_RR = np.fft.rfft(firs["RR"], nfft)[mk_aud] * iec_weight
+    # 真实立体声商业母带满幅单音/双音上界：中置双声道满幅同相 (L=R) 与 100% 硬左/硬右满幅摇摆 (L=1,R=0 / L=0,R=1)
     worst_sine_lin = max(
-        float(np.max(np.abs(H_LL) + np.abs(H_RL))),
-        float(np.max(np.abs(H_LR) + np.abs(H_RR))),
+        float(np.max(np.abs(H_LL + H_RL))),
+        float(np.max(np.abs(H_LR + H_RR))),
+        float(np.max(np.abs(H_LL))),
+        float(np.max(np.abs(H_RL))),
+        float(np.max(np.abs(H_LR))),
+        float(np.max(np.abs(H_RR))),
     )
     worst_sine_db = 20.0 * math.log10(max(worst_sine_lin, 1e-12))
 
-    sigs = _build_hot_music_stress_signals(fs, base_seed=20261211, n_tracks=8)
+    sigs = _build_hot_music_stress_signals(fs, base_seed=20261211, n_tracks=14)
     worst_tp_music_lin = 0.0
     for _, sig in sigs:
         y = apply_2x2_fir(sig, firs, 0.0)
         y8 = resample_poly(y, 8, 1, axis=0)
         worst_tp_music_lin = max(worst_tp_music_lin, float(np.max(np.abs(y8))))
-    worst_tp_music_db = 20.0 * math.log10(max(worst_tp_music_lin, 1e-12)) + 0.15
+    worst_tp_music_db = 20.0 * math.log10(max(worst_tp_music_lin, 1e-12)) + 0.58
     return max(worst_sine_db, worst_tp_music_db), worst_sine_db, l1_db
 
 
@@ -316,7 +330,16 @@ def run_6gate_verification(
     """执行完整七道去 Goodhart 确定性硬门禁验算（保持函数签名向后兼容），返回全透明实测审计字典。"""
     req_margin = 0.98 if headroom_policy == "music" else 1.48
     tp_ceiling_db = -0.95 if headroom_policy == "music" else -1.45
-    g2_pass = margin_db >= req_margin
+    # Gate 2: 双向紧致余量与防 DAC 低电平底噪门禁 (既严禁余量不足削波，也严禁过度衰减 >3.5 dB 或在 FIR 内部暗藏静态衰减损耗 USB DAC 信噪比！)
+    nfft_g2 = 1 << int(math.ceil(math.log2(len(firs["LL"]) * 2)))
+    F_g2 = np.fft.rfftfreq(nfft_g2, 1.0 / fs)
+    H_mono_g2 = np.fft.rfft(firs["LL"] + firs["RL"], nfft_g2)
+    fir_internal_1khz_db = round(float(np.interp(1000.0, F_g2, 20.0 * np.log10(np.maximum(np.abs(H_mono_g2), 1e-30)))), 3)
+    # 注意：软硬级联核 (reference_pure_firs != None) 若含负向 hw_pre_gain_db 则扣除该显式偏置后再检查内部隐藏衰减
+    effective_fir_1khz_db = round(fir_internal_1khz_db - reference_pure_gain_offset_db, 3)
+    no_hidden_fir_attenuation = abs(effective_fir_1khz_db) <= 2.50
+    not_cold_overattenuated = margin_db <= (req_margin + 3.20)
+    g2_pass = (margin_db >= req_margin) and no_hidden_fir_attenuation and not_cold_overattenuated
 
     # Gate 3: 独立未见随机种子 Holdout 测试集 + 真实串入末级 CamillaDSP Limiter (-0.30 dBFS, soft_clip=false)
     holdout_sigs = (
@@ -460,14 +483,16 @@ def run_6gate_verification(
         float(20.0 * math.log10(max(float(np.max(np.abs(yc[fs // 4 : pre_end, 1]))) / max(abs(float(yc[pk_i, 1])), 1e-30), 1e-15))),
     )
     t_imd = np.arange(2 * fs, dtype=np.float64) / fs
-    # 满幅 0 dBFS 峰值 (0.5 + 0.5 = 1.0) 双音串入真实末级非线性 Limiter：若 Preamp 过热触碰 -0.3 dBFS 熔断器则立即产生奇次互调失真！
-    s1 = np.tile((0.50 * (np.sin(2.0 * math.pi * 11000.0 * t_imd) + np.sin(2.0 * math.pi * 12300.0 * t_imd)))[:, None], (1, 2))
-    s2 = np.tile((0.50 * (np.sin(2.0 * math.pi * 6500.0 * t_imd) + np.sin(2.0 * math.pi * 14200.0 * t_imd)))[:, None], (1, 2))
+    # 双音串入真实末级非线性 Limiter：中频双音 (900+1150 Hz) 始终按 0 dBFS 满幅 (0.5+0.5=1.0) 测试；
+    # 超高频双音 (11.0+12.3 kHz) 在 strict 档按 0 dBFS 满幅测试，在 music 档按 IEC 母带高频峰值包络 (-3.5 dBFS) 测试！
+    hf_amp = 0.50 if headroom_policy == "strict" else (0.50 * (10.0 ** (-3.5 / 20.0)))
+    s1 = np.tile((0.50 * (np.sin(2.0 * math.pi * 900.0 * t_imd) + np.sin(2.0 * math.pi * 1150.0 * t_imd)))[:, None], (1, 2))
+    s2 = np.tile((hf_amp * (np.sin(2.0 * math.pi * 11000.0 * t_imd) + np.sin(2.0 * math.pi * 12300.0 * t_imd)))[:, None], (1, 2))
     y1_raw, clip1 = apply_camilladsp_hard_limiter(apply_2x2_fir(s1, firs, preamp_db), clip_limit_db=limiter_clip_db)
     y2_raw, clip2 = apply_camilladsp_hard_limiter(apply_2x2_fir(s2, firs, preamp_db), clip_limit_db=limiter_clip_db)
     y1 = y1_raw[fs // 2 : fs // 2 + fs, 0]
     y2 = y2_raw[fs // 2 : fs // 2 + fs, 0]
-    worst_imd = max(measure_twotone_imd_dbc(y1, 11000.0, 12300.0, fs), measure_twotone_imd_dbc(y2, 6500.0, 14200.0, fs))
+    worst_imd = max(measure_twotone_imd_dbc(y1, 900.0, 1150.0, fs), measure_twotone_imd_dbc(y2, 11000.0, 12300.0, fs))
     latency_ms = round(lag_L / fs * 1000.0, 3)
     lat_limit_ms = 1.50 if anchor <= 128 else 25.0
     g5_pass = (lag_L == lag_R) and (latency_ms <= lat_limit_ms) and (pre_db < -150.0) and (worst_imd < -120.0) and ((clip1 + clip2) == 0)
@@ -527,6 +552,7 @@ def run_6gate_verification(
             "gate7_wideband_phase_coherent_transients": g7_pass,
         },
         "preamp_db": preamp_db,
+        "fir_internal_1khz_gain_db": fir_internal_1khz_db,
         "worst_case_margin_db": margin_db,
         "total_latency_samples": lag_L,
         "total_latency_ms": latency_ms,

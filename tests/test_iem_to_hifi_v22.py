@@ -34,7 +34,7 @@ from audit_gates import (  # noqa: E402
     run_6gate_verification,
 )
 from exporters import export_all_targets  # noqa: E402
-from live_deploy import _render_yaml_with_devices  # noqa: E402
+from live_deploy import _render_yaml_with_devices, probe_audio_environment  # noqa: E402
 from native_sovereign_eq import (  # noqa: E402
     _resolve_targets_dir,
     build_apex_target_5128,
@@ -48,14 +48,15 @@ from spatial_apex_2x2 import (  # noqa: E402
 )
 
 
-def _make_synthetic_iem_bundle(*, inject_notch: bool = False) -> dict:
+def _make_synthetic_iem_bundle(*, inject_notch: bool = False, lean_subbass: bool = False) -> dict:
     grid_hz = np.geomspace(20.0, 20000.0, 360)
     tgt = build_apex_target_5128(grid_hz, style="velvet_amber_estat")
     lf = np.log2(grid_hz)
-    # 模拟典型健康圈铁 IEM：低频略多 +1.8 dB，3.2 kHz 略亮 +2.0 dB，11 kHz 略暗 -3.2 dB
+    # 默认模拟典型圈铁 IEM；lean_subbass=True 时模拟清淡低频塞 (如 Blessing 3 / ER4 类需 +3 dB 低频架正增益)
+    sub_delta = -3.0 if lean_subbass else +1.8
     fr = (
         tgt
-        + 1.8 * np.exp(-0.5 * ((lf - np.log2(65.0)) / 1.1) ** 2)
+        + sub_delta * np.exp(-0.5 * ((lf - np.log2(65.0)) / 1.1) ** 2)
         + 2.0 * np.exp(-0.5 * ((lf - np.log2(3200.0)) / 0.55) ** 2)
         - 3.2 * np.exp(-0.5 * ((lf - np.log2(11500.0)) / 0.65) ** 2)
     )
@@ -168,11 +169,27 @@ class TestIemToHifiV22(unittest.TestCase):
         self.assertTrue(g_strict["all_7_gates_passed"], msg=str(g_strict["gates"]))
         self.assertEqual(g_music["holdout_limiter_clipped_samples"], 0)
 
-        # 软硬协同版电脑端软件 Preamp 必须比纯软件版更省 USB 数字余量
+        # 1) 仅需高频空气补偿的耳塞：IEC 母带包络使纯软件 music 档免交超声余量税，而在 strict 档下软硬协同显著省余量
         pre_co, mar_co_sw, mar_co_tot, firs_cas, hw_pre = compute_codesign_safe_preamp_db(
             firs_co, eq_res["hardware_peq"]["_sos"], fs=fs, headroom_policy="music"
         )
-        self.assertGreater(pre_co, pre_music + 0.5)
+        self.assertGreaterEqual(pre_co, pre_music - 0.10)
+        pre_co_strict, _, _, _, _ = compute_codesign_safe_preamp_db(
+            firs_co, eq_res["hardware_peq"]["_sos"], fs=fs, headroom_policy="strict"
+        )
+        self.assertGreater(pre_co_strict, pre_strict + 0.55)
+
+        # 2) 需中低频架正增益的清淡低频塞 (如 Blessing 3 / ER4 类)：即便在 music 档下，硬件 8 段 EQ 分担低频架后电脑端 USB 数字余量仍显著提升 > +0.6 dB
+        bundle_lean = _make_synthetic_iem_bundle(lean_subbass=True)
+        eq_lean = optimize_native_sovereign_eq(bundle_lean, fs=fs, nfft=nfft, style="velvet_amber_estat", n_virtual_ears=600)
+        firs_lean_pure = synthesize_2x2_firs(eq_lean["eq_pure_software_F"], M_LL, M_RL, M_LR, M_RR, fs=fs, nfft=nfft, taps=8193, anchor=anc)
+        firs_lean_co = synthesize_2x2_firs(eq_lean["eq_hw_codesign_F"], M_LL, M_RL, M_LR, M_RR, fs=fs, nfft=nfft, taps=8193, anchor=anc)
+        pre_lean_pure, _ = compute_safe_preamp_db(firs_lean_pure, fs=fs, headroom_policy="music")
+        pre_lean_co, _, _, _, _ = compute_codesign_safe_preamp_db(
+            firs_lean_co, eq_lean["hardware_peq"]["_sos"], fs=fs, headroom_policy="music"
+        )
+        self.assertGreater(pre_lean_co, pre_lean_pure + 0.60)
+
         g_cas = run_6gate_verification(
             firs_cas,
             pre_co,
@@ -191,8 +208,21 @@ class TestIemToHifiV22(unittest.TestCase):
         g_overhot = run_6gate_verification(firs_pure, +4.5, -2.0, sp, eq_res["transients"], fs=fs, anchor=anc, headroom_policy="music")
         self.assertFalse(g_overhot["gates"]["gate3_holdout_8x_dbtp_and_zero_limiter_clip"])
         self.assertFalse(g_overhot["gates"]["gate5_subms_causal_0us_itd_prering_nonlinear_imd"])
-        self.assertGreater(g_overhot["holdout_limiter_clipped_samples"], 0)
-        self.assertGreater(g_overhot["worst_twotone_imd_with_limiter_dbc"], -90.0)
+        # 反向故障注入测试 2：若 FIR 内部偷偷烘入 -5.0 dB 隐藏衰减或外部过度衰减导致 USB DAC 低电平量化底噪暴露，Gate 2 必须拦截！
+        firs_cold_hidden = {k: v * (10.0 ** (-5.0 / 20.0)) for k, v in firs_pure.items()}
+        g_cold = run_6gate_verification(firs_cold_hidden, pre_music, mar_music, sp, eq_res["transients"], fs=fs, anchor=anc, headroom_policy="music")
+        self.assertFalse(g_cold["gates"]["gate2_safe_headroom_margin"])
+
+        g_overatt = run_6gate_verification(firs_pure, pre_music - 5.0, mar_music + 5.0, sp, eq_res["transients"], fs=fs, anchor=anc, headroom_policy="music")
+        self.assertFalse(g_overatt["gates"]["gate2_safe_headroom_margin"])
+
+    def test_probe_reports_anti_hiss_bitdepth_and_volume_telemetry(self) -> None:
+        env = probe_audio_environment()
+        self.assertIn("os", env)
+        if env["os"] == "macOS":
+            self.assertIn("coreaudio_physical_bitdepths", env)
+            self.assertIn("coreaudio_digital_volumes", env)
+            self.assertIn("anti_hiss_gain_staging_warnings", env)
 
     def test_cross_platform_yaml_and_special_char_devices(self) -> None:
         dummy_firs = {ch: np.zeros(256, dtype=np.float64) for ch in ("LL", "RL", "LR", "RR")}

@@ -164,8 +164,9 @@ def render_4k_showcase(
         sw_pre_co = gate_res_codesign.get("software_stage_preamp_db", gate_res_codesign["preamp_db"])
         hw_pre_co = gate_res_codesign.get("hardware_stage_pre_gain_db", 0.0)
         sw_save = round(sw_pre_co - gate_res["preamp_db"], 2)
+        save_note = f"saves {sw_save:+.2f}dB USB headroom" if sw_save >= 0.0 else f"HW offloads mid-cut ({sw_save:+.2f}dB ΔSW)"
         co_line = (
-            f"• 8-Band Co-Design: PC SW Preamp {sw_pre_co:+.2f}dB (saves {sw_save:+.2f}dB USB headroom! SW 8xTP {gate_res_codesign.get('software_stage_8x_dbtp', -1.2):+.2f}dBTP) "
+            f"• 8-Band Co-Design: PC SW Preamp {sw_pre_co:+.2f}dB ({save_note}, SW 8xTP {gate_res_codesign.get('software_stage_8x_dbtp', -1.2):+.2f}dBTP) "
             f"+ HW Pre {hw_pre_co:+.2f}dB -> DAC 8xTP {gate_res_codesign['worst_adversarial_8x_dbtp']:+.2f}dBTP\n"
         )
     else:

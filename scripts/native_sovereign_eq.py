@@ -705,7 +705,13 @@ def fit_ultralowq_hardware_peq(
         m = db_amp(h)
         off = float(np.interp(500.0, f_fit, m))
         err = m - t_eq
-        pen = max(0.0, float(np.max(m)) - 5.2) ** 2 * 3.0 + (off**2) * 8.0
+        # 柔性限制硬件端 >9 kHz 正增益不超过 +4.5 dB（剩余微空气增益交由 64-bit 电脑端软件核承担），防止高敏 IEM 放大便携小尾巴机内 DSP 高频本底嘶声
+        mk_hf_hiss = f_fit >= 8500.0
+        pen = (
+            max(0.0, float(np.max(m)) - 4.6) ** 2 * 4.0
+            + max(0.0, float(np.max(m[mk_hf_hiss])) - 4.4) ** 2 * 6.0
+            + (off**2) * 8.0
+        )
         return float(np.sqrt(np.mean(err**2))) + 0.15 * float(np.max(np.abs(err))) + pen
 
     res = differential_evolution(hw_obj, b_flat, seed=seed, maxiter=110, popsize=8, tol=1e-4, polish=True)
