@@ -378,19 +378,27 @@ def run_6gate_verification(
     written_side_13: dict[str, float] = {}
     vals_13: list[float] = []
     side_vals_13: list[float] = []
+    ipsi_vals_13: list[float] = []
+    contra_vals_13: list[float] = []
     for a, b in zip(EDGES_13[:-1], EDGES_13[1:]):
         if b >= fs * 0.48:
             continue
         mk = (F >= a) & (F <= b)
         v = float(10.0 * math.log10(float(np.sum(np.abs(fL[mk]) ** 2)) / max(float(np.sum(np.abs(fR[mk]) ** 2)), 1e-30)))
         vs = float(10.0 * math.log10(float(np.sum(np.abs(sL_w[mk]) ** 2)) / max(float(np.sum(np.abs(sR_w[mk]) ** 2)), 1e-30)))
-        written_13[f"{a}_{b}Hz"] = round(v, 3)
-        written_side_13[f"{a}_{b}Hz"] = round(vs, 3)
+        v_ipsi = float(10.0 * math.log10(float(np.sum(np.abs(H_LL_w[mk]) ** 2)) / max(float(np.sum(np.abs(H_RR_w[mk]) ** 2)), 1e-30)))
+        v_contra = float(10.0 * math.log10(float(np.sum(np.abs(H_RL_w[mk]) ** 2)) / max(float(np.sum(np.abs(H_LR_w[mk]) ** 2)), 1e-30)))
+        written_13[f"{a}_{b}Hz"] = round(v, 4)
+        written_side_13[f"{a}_{b}Hz"] = round(vs, 4)
         vals_13.append(v)
         side_vals_13.append(vs)
-    max_250_16k_written = round(float(max(abs(v) for v in vals_13[2:])), 3) if len(vals_13) > 2 else 0.0
-    max_1k_16k_written = round(float(max(abs(v) for v in vals_13[5:])), 3) if len(vals_13) > 5 else 0.0
-    max_side_13_written = round(float(max(abs(v) for v in side_vals_13)), 3) if side_vals_13 else 0.0
+        ipsi_vals_13.append(v_ipsi)
+        contra_vals_13.append(v_contra)
+    max_250_16k_written = round(float(max(abs(v) for v in vals_13[2:])), 4) if len(vals_13) > 2 else 0.0
+    max_1k_16k_written = round(float(max(abs(v) for v in vals_13[5:])), 4) if len(vals_13) > 5 else 0.0
+    max_side_13_written = round(float(max(abs(v) for v in side_vals_13)), 4) if side_vals_13 else 0.0
+    max_ipsi_13_written = round(float(max(abs(v) for v in ipsi_vals_13)), 4) if ipsi_vals_13 else 0.0
+    max_contra_13_written = round(float(max(abs(v) for v in contra_vals_13)), 4) if contra_vals_13 else 0.0
 
     # 写盘 FIR 13 方位角声像一致性 (不再仅依赖合成前频域矩阵)
     nyq = fs / 2.0
@@ -462,7 +470,9 @@ def run_6gate_verification(
         and (ctr_slide_16 <= 0.05)
         and (ctr_note_24 <= 0.05)
         and (haas_0_20_written <= 0.05)
-        and (max_side_13_written <= 0.55)
+        and (max_side_13_written <= 0.02)
+        and (max_ipsi_13_written <= 0.02)
+        and (max_contra_13_written <= 0.05)
         and (written_az_std_db <= 0.85)
         and (codesign_vs_pure_max_err_db <= 0.35)
     )
@@ -566,6 +576,8 @@ def run_6gate_verification(
         "written_fir_13band_ild_db": written_13,
         "written_fir_side_13band_ild_db": written_side_13,
         "written_fir_side_13band_max_ild_db": max_side_13_written,
+        "written_fir_ipsi_13band_max_ild_db": max_ipsi_13_written,
+        "written_fir_contra_13band_max_ild_db": max_contra_13_written,
         "written_fir_azimuth_13pan_ild_std_db": written_az_std_db,
         "written_codesign_vs_pure_max_err_db": codesign_vs_pure_max_err_db,
         "written_codesign_vs_pure_band13_db": codesign_vs_pure_band13,

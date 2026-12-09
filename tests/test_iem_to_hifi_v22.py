@@ -129,6 +129,11 @@ class TestIemToHifiV22(unittest.TestCase):
         self.assertGreaterEqual(sp["spatial_crest_factor_delta_min_db"], -0.15)
         self.assertLessEqual(sp["estat_late_10_25ms_floor_db"], -35.0)
         self.assertLessEqual(sp["antipodal_t0_crosstalk_db"], -25.0)
+        # 验证严格左右几何镜像对称声场球顶 (M_LL ≡ M_RR, M_RL ≡ M_LR => 侧场与硬摇摆 0.0000 dB 零歪斜)
+        np.testing.assert_allclose(M_LL, M_RR, atol=1e-12)
+        np.testing.assert_allclose(M_RL, M_LR, atol=1e-12)
+        self.assertLessEqual(sp["side_100_16k_sliding_1_6oct_max_db"], 1e-4)
+        self.assertLessEqual(sp["hardpan_100_16k_sliding_1_6oct_max_db"], 1e-4)
 
         # 验证缓存深拷贝安全性
         M_LL_mut = M_LL.copy()
@@ -143,6 +148,8 @@ class TestIemToHifiV22(unittest.TestCase):
         anc = default_causal_anchor_samples(fs, "ultra_low")
         self.assertEqual(anc, 64)
         firs = synthesize_2x2_firs(bass_eq, M_LL_2, M_RL, M_LR, M_RR, fs=fs, nfft=nfft, taps=16385, anchor=anc)
+        np.testing.assert_allclose(firs["LL"], firs["RR"], atol=1e-12)
+        np.testing.assert_allclose(firs["RL"], firs["LR"], atol=1e-12)
         h_mono = firs["LL"] + firs["RL"]
         pk = int(np.argmax(np.abs(h_mono)))
         self.assertEqual(pk, anc)
@@ -215,6 +222,14 @@ class TestIemToHifiV22(unittest.TestCase):
 
         g_overatt = run_6gate_verification(firs_pure, pre_music - 5.0, mar_music + 5.0, sp, eq_res["transients"], fs=fs, anchor=anc, headroom_policy="music")
         self.assertFalse(g_overatt["gates"]["gate2_safe_headroom_margin"])
+
+        # 反向故障注入测试 3：若中置保持平衡但侧场出现轻微左右不规整 (模拟旧版非对称早反射)，严苛收紧后的 Gate 4 (<=0.02 dB) 必须立即拦截！
+        firs_lopsided_side = {k: v.copy() for k, v in firs_pure.items()}
+        delta_s = 0.04 * (firs_pure["LL"] - firs_pure["RL"])
+        firs_lopsided_side["LL"] += delta_s
+        firs_lopsided_side["RL"] -= delta_s  # LL+RL 仍完全不变，但侧场左偏 +0.68 dB！
+        g_lopsided = run_6gate_verification(firs_lopsided_side, pre_music, mar_music, sp, eq_res["transients"], fs=fs, anchor=anc, headroom_policy="music")
+        self.assertFalse(g_lopsided["gates"]["gate4_written_fir_center_side_and_azimuth"])
 
     def test_probe_reports_anti_hiss_bitdepth_and_volume_telemetry(self) -> None:
         env = probe_audio_environment()
