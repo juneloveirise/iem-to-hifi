@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "iem-to-hifi"
-version = "2.1.0"
-description = "iem=>hifi v2.1.0: Fundamentalist HuiHiFi DF × Velvet-Amber Electrostatic Over-Ear Reference Tuning for Any Healthy IEM (HuiHiFi 4128C & Hangout 5128/711), MirrorLock Dipole 2x2 Headstage, Tight-Headroom Dual-Edition Pure-Software & 8-Band Hardware PEQ Co-Design & 7-Gate Verifier"
+version = "2.2.0"
+description = "iem=>hifi v2.2.0: Sub-ms (<1ms) Causal · Scheme-C Zero-Crest-Tax 2x2 Headstage · Orthogonal Fundamentalist HuiHiFi DF / JM-1 & Velvet-Amber Electrostatic Tuning · Dual-Policy Tight Headroom & 7-Gate Verifier"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.10"
@@ -17,8 +17,14 @@ dependencies = [
 ]
 
 [project.scripts]
-iem-to-hifi = "scripts.iem_to_hifi:main"
+iem-to-hifi = "iem_to_hifi.iem_to_hifi:main"
 
-[tool.setuptools.packages.find]
-where = ["."]
-include = ["scripts*"]
+[tool.setuptools]
+packages = ["iem_to_hifi", "iem_to_hifi.targets"]
+
+[tool.setuptools.package-dir]
+"iem_to_hifi" = "scripts"
+"iem_to_hifi.targets" = "resources/targets"
+
+[tool.setuptools.package-data]
+"iem_to_hifi.targets" = ["*.csv", "*.txt"]

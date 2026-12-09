@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-"""iem=>hifi v2.0.0 统一命令行入口：HuiHiFi / Hangout / Squiglink 频响获取 → 耳塞健康度预检 → 定稿『静电头戴琥珀弥散版』调校 → 双版本（纯软件直通版 & 带8段硬件EQ协同版）七道硬门禁与全平台导出。
+"""iem=>hifi v2.2.0 统一命令行入口：HuiHiFi / Hangout / Squiglink 频响获取 → 耳塞健康度预检 → 正交客观靶 / 静电琥珀靶调校 → <1ms 亚毫秒零压缩 2×2 空间核 → 双档真余量与去水分七道硬门禁全平台导出。
 
 使用示例：
   # 1. 搜索耳塞在全网 B&K 5128 / IEC 711 / Hangout 测台的覆盖情况
   python3 scripts/iem_to_hifi.py search "Moondrop Blessing 3"
 
-  # 2. 一键同时生成【纯软件直通版】与【带 8 段硬件 EQ 协同版】（默认 --edition both，定稿音色 velvet_amber_estat）
+  # 2. 一键同时生成【纯软件直通版】与【带 8 段硬件 EQ 协同版】（默认 <1ms 延迟 + 方案 C 零压缩空间核 + music 真余量）
   python3 scripts/iem_to_hifi.py run --iem "Moondrop Blessing 3" --out ./outputs/blessing3
 
-  # 3. 使用 HuiHiFi (.json/.txt) 或 Hangout.Audio (.txt/.csv) 本地频响文件把任意健康 IEM 调出定稿声音
-  python3 scripts/iem_to_hifi.py run --iem "My IEM" --local-fr ./huihifi_iem.json --rig 4128c --edition both --out ./outputs/my_iem
-  python3 scripts/iem_to_hifi.py run --iem "My IEM" --local-fr ./hangout_5128.txt --rig 5128 --edition both --out ./outputs/my_iem
+  # 3. 切换纯客观原教旨 HuiHiFi DF 中性靶或 JM-1 中性靶（配合零 Crest 税空间核同样动态零压缩）
+  python3 scripts/iem_to_hifi.py run --iem "My IEM" --local-fr ./huihifi_iem.json --rig 4128c --style huihifi_df_neutral --out ./outputs/my_iem
 """
 from __future__ import annotations
 
@@ -28,13 +27,18 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from audit_gates import compute_codesign_safe_preamp_db, compute_safe_preamp_db, run_6gate_verification
+from audit_gates import (
+    DEFAULT_LIMITER_CLIP_DB,
+    compute_codesign_safe_preamp_db,
+    compute_safe_preamp_db,
+    run_6gate_verification,
+)
 from exporters import export_all_targets, slugify
 from fr_fetcher import build_fallback_download_guide, fetch_iem_bundle, search_iem
 from live_deploy import deploy_start, deploy_stop, deploy_switch, probe_audio_environment
 from native_sovereign_eq import optimize_native_sovereign_eq
 from plot_showcase import render_4k_showcase
-from spatial_apex_2x2 import build_apex_2x2_spatial, synthesize_2x2_firs
+from spatial_apex_2x2 import build_apex_2x2_spatial, default_causal_anchor_samples, synthesize_2x2_firs
 
 
 def cmd_probe(_: argparse.Namespace) -> None:
@@ -106,7 +110,11 @@ def cmd_run(args: argparse.Namespace) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     print("==============================================================================================", flush=True)
-    print(f"  iem=>hifi v2.1.0 Fundamentalist HuiHiFi DF × Velvet-Amber Pipeline | Target: {args.iem or 'Local FR'} | Edition: {args.edition}", flush=True)
+    print(
+        f"  iem=>hifi v2.2.0 Sub-ms (<1ms) · Scheme-C Zero-Crest-Tax Pipeline | "
+        f"Target: {args.iem or 'Local FR'} | Style: {args.style} | Policy: {args.headroom_policy} | Edition: {args.edition}",
+        flush=True,
+    )
     print("==============================================================================================", flush=True)
 
     if args.bundle_json:
@@ -138,13 +146,18 @@ def cmd_run(args: argparse.Namespace) -> None:
         fs = int(args.samplerate)
     cap_dev = args.capture_device or env_probe.get("blackhole_device") or "BlackHole 16ch"
     pb_dev = args.playback_device or env_probe.get("recommended_playback_device") or "External Headphones"
+    backend_arg = None if args.audio_backend == "auto" else args.audio_backend
 
     nfft = 262_144 if fs >= 88_200 else 131_072
     taps = 16_385 if fs >= 88_200 else 8_193
-    anchor = 2048 if fs >= 88_200 else 1024
+    anchor = default_causal_anchor_samples(fs, args.latency_mode)
     F = np.fft.rfftfreq(nfft, 1.0 / fs)
 
-    print(f"  [2/5] 耳塞声学健康度预检 + 定稿靶向低 Q 顺应 + {args.virtual_ears} 耳防压缩精调 + {args.hw_bands} 段硬件 PEQ 代数解耦 (style={args.style}, fs={fs} Hz)...", flush=True)
+    print(
+        f"  [2/5] 耳塞健康度预检 + 正交参考靶低 Q 顺应 + 全设计集 ({int(round(args.virtual_ears * 0.6))} 耳) 掩蔽精调 "
+        f"+ {args.hw_bands} 段硬件 PEQ 解耦 (style={args.style}, fs={fs} Hz)...",
+        flush=True,
+    )
     eq_res = optimize_native_sovereign_eq(
         bundle,
         fs=fs,
@@ -160,15 +173,15 @@ def cmd_run(args: argparse.Namespace) -> None:
     print(f"        ✓ 健康度评级: {hlth['health_grade']} | {hlth['summary_zh']}", flush=True)
     for w_msg in hlth.get("warnings", []):
         print(f"          ⚠ {w_msg}", flush=True)
-    print(f"        ✓ 本征诊断标签: {', '.join(diag['adaptive_diagnosis_tags'])} | 定稿靶向收敛 RMSE={eq_res['post_eq_target_convergence_rmse_db']:.3f}dB", flush=True)
+    print(f"        ✓ 本征诊断标签: {', '.join(diag['adaptive_diagnosis_tags'])} | 靶向收敛 RMSE={eq_res['post_eq_target_convergence_rmse_db']:.3f}dB", flush=True)
     print(
-        f"        ✓ 静电瞬态 CSD={tm['csd_t30_hf_us']}us | GDstd={tm['overtone_gd_std_4k_16k_us']}us | "
+        f"        ✓ 净余瞬态 ΔCSD={tm.get('net_excess_csd_t30_hf_us', 0):.1f}us (总 {tm['csd_t30_hf_us']}us) | GDstd={tm['overtone_gd_std_4k_16k_us']}us | "
         f"GD60={tm['gd_60hz_ms']}ms | HiSMR={he['smr_treble_8k_16k2_mean_db']:.3f}dB "
         f"| 齿音={he['true_sibilance_p95_db']:+.2f}dB | {args.hw_bands}段硬件PEQ拟合 RMSE={eq_res['hardware_peq']['standalone_rmse_db']:.3f}dB",
         flush=True,
     )
 
-    print(f"  [3/5] MirrorLock 0.000 dB 锁芯 + 2.25–9.0 ms 快收静电网罩偶极空气光晕 2×2 空间合成 (spatial={args.spatial})...", flush=True)
+    print(f"  [3/5] 方案 C 零 Crest 税功率守恒 + Kuhn 频变头影 + <9.5 ms 快收偶极光晕 2×2 空间合成 (spatial={args.spatial})...", flush=True)
     M_LL, M_RL, M_LR, M_RR, sp_res = build_apex_2x2_spatial(
         fs=fs,
         nfft=nfft,
@@ -178,29 +191,69 @@ def cmd_run(args: argparse.Namespace) -> None:
     print(
         f"        ✓ SideChest={sp_res['chest_180_650hz_ASW_pct']:.1f}% | SideMid={sp_res['mid_500_2000hz_ASW_pct']:.1f}% | "
         f"SideAir={sp_res['air_5k_13k5_ASW_pct']:.1f}% | Width={sp_res.get('side_stereo_width_boost_db', 0):+.2f}dB | "
-        f"偶极光晕[2.25,9ms]={sp_res.get('estat_dipole_halo_2p2_9p5ms_db', 0):.1f}dB (晚尾10-25ms={sp_res.get('estat_late_10_25ms_floor_db', 0):.1f}dB) | "
-        f"AzStd={sp_res['azimuth_13pan_ild_std_db']:.3f}dB | 中置逐音符偏移={sp_res.get('center_130_3k6_per_note_1_24oct_max_db', 0):.4f}dB",
+        f"ΔP_0.4={sp_res.get('stereo_rho04_power_max_dev_db', 0):.3f}dB | ΔCrest={sp_res.get('spatial_crest_factor_delta_min_db', 0):+.3f}dB | "
+        f"对侧串扰={sp_res.get('antipodal_t0_crosstalk_db', 0):.1f}dB | AzStd={sp_res['azimuth_13pan_ild_std_db']:.3f}dB",
         flush=True,
     )
 
-    print("  [4/5] 合成【纯软件版】与【8段硬件EQ协同版】双套 2×2 卷积核并执行七道确定性硬门禁终审...", flush=True)
+    print(
+        f"  [4/5] 合成亚毫秒因果 FIR (anchor={anchor} samples = {anchor / fs * 1000.0:.2f} ms) "
+        f"并执行 `{args.headroom_policy}` 双版本去水分七道硬门禁终审...",
+        flush=True,
+    )
+    pol = args.headroom_policy
+    alt_pol = "strict" if pol == "music" else "music"
+
     # 方案 A：纯软件直通版
     firs_pure = synthesize_2x2_firs(eq_res["eq_pure_software_F"], M_LL, M_RL, M_LR, M_RR, fs=fs, nfft=nfft, taps=taps, anchor=anchor)
-    preamp_pure_db, margin_pure_db = compute_safe_preamp_db(firs_pure, fs=fs, min_margin_db=1.50)
-    gate_pure = run_6gate_verification(firs_pure, preamp_pure_db, margin_pure_db, sp_res, tm, fs=fs, anchor=anchor)
+    preamp_pure_db, margin_pure_db = compute_safe_preamp_db(firs_pure, fs=fs, headroom_policy=pol)
+    alt_pure_preamp_db, _ = compute_safe_preamp_db(firs_pure, fs=fs, headroom_policy=alt_pol)
+    gate_pure = run_6gate_verification(
+        firs_pure,
+        preamp_pure_db,
+        margin_pure_db,
+        sp_res,
+        tm,
+        fs=fs,
+        anchor=anchor,
+        headroom_policy=pol,
+        limiter_clip_db=DEFAULT_LIMITER_CLIP_DB,
+    )
     pure_ok = gate_pure.get("all_7_gates_passed", gate_pure["all_6_gates_passed"])
 
-    # 方案 B：带 8 段硬件 EQ 协同省余量解耦版（同时验算电脑软件 USB 输出级七门禁与软硬串联 DAC 总输出七门禁！）
+    # 方案 B：带 8 段硬件 EQ 协同省余量解耦版
     firs_codesign = synthesize_2x2_firs(eq_res["eq_hw_codesign_F"], M_LL, M_RL, M_LR, M_RR, fs=fs, nfft=nfft, taps=taps, anchor=anchor)
     preamp_co_db, margin_co_sw_db, margin_co_tot_db, firs_co_cascade, hw_co_pregain_db = compute_codesign_safe_preamp_db(
-        firs_codesign, eq_res["hardware_peq"]["_sos"], fs=fs, min_margin_db=1.50
+        firs_codesign, eq_res["hardware_peq"]["_sos"], fs=fs, headroom_policy=pol
+    )
+    alt_co_preamp_db, _, _, _, alt_hw_pre_db = compute_codesign_safe_preamp_db(
+        firs_codesign, eq_res["hardware_peq"]["_sos"], fs=fs, headroom_policy=alt_pol
     )
     eq_res["hardware_peq"]["codesign_hardware_pre_gain_db"] = hw_co_pregain_db
+
     gate_codesign_sw = run_6gate_verification(
-        firs_codesign, preamp_co_db, margin_co_sw_db, sp_res, eq_res["transients_hw_codesign_sw"], fs=fs, anchor=anchor
+        firs_codesign,
+        preamp_co_db,
+        margin_co_sw_db,
+        sp_res,
+        eq_res["transients_hw_codesign_sw"],
+        fs=fs,
+        anchor=anchor,
+        headroom_policy=pol,
+        limiter_clip_db=DEFAULT_LIMITER_CLIP_DB,
     )
     gate_codesign_cascade = run_6gate_verification(
-        firs_co_cascade, preamp_co_db, min(margin_co_sw_db, margin_co_tot_db), sp_res, tm, fs=fs, anchor=anchor
+        firs_co_cascade,
+        preamp_co_db,
+        min(margin_co_sw_db, margin_co_tot_db),
+        sp_res,
+        tm,
+        fs=fs,
+        anchor=anchor,
+        headroom_policy=pol,
+        limiter_clip_db=DEFAULT_LIMITER_CLIP_DB,
+        reference_pure_firs=firs_pure,
+        reference_pure_gain_offset_db=hw_co_pregain_db,
     )
     gate_codesign_cascade["software_stage_preamp_db"] = preamp_co_db
     gate_codesign_cascade["hardware_stage_pre_gain_db"] = hw_co_pregain_db
@@ -208,7 +261,19 @@ def cmd_run(args: argparse.Namespace) -> None:
     gate_codesign_cascade["software_pre_hw_margin_db"] = margin_co_sw_db
     gate_codesign_cascade["software_stage_8x_dbtp"] = gate_codesign_sw["worst_adversarial_8x_dbtp"]
     gate_codesign_cascade["post_hw_dac_margin_db"] = margin_co_tot_db
-    co_ok = gate_codesign_cascade.get("all_7_gates_passed", gate_codesign_cascade["all_6_gates_passed"]) and gate_codesign_sw["gates"]["gate3_adversarial_8x_dbtp_lt_m1p5"]
+    co_ok = (
+        gate_codesign_cascade.get("all_7_gates_passed", gate_codesign_cascade["all_6_gates_passed"])
+        and gate_codesign_sw["gates"]["gate3_holdout_8x_dbtp_and_zero_limiter_clip"]
+    )
+
+    companion_preamps = {
+        f"{pol}_pure_preamp_db": preamp_pure_db,
+        f"{pol}_codesign_sw_preamp_db": preamp_co_db,
+        f"{pol}_codesign_hw_pregain_db": hw_co_pregain_db,
+        f"{alt_pol}_pure_preamp_db": alt_pure_preamp_db,
+        f"{alt_pol}_codesign_sw_preamp_db": alt_co_preamp_db,
+        f"{alt_pol}_codesign_hw_pregain_db": alt_hw_pre_db,
+    }
 
     if args.edition == "pure_software":
         all_ok = pure_ok
@@ -219,14 +284,18 @@ def cmd_run(args: argparse.Namespace) -> None:
 
     print(
         f"        ✓ [方案 A · 纯软件版] 7-Gate={'ALL PASS' if pure_ok else 'WARN'} | "
-        f"Preamp={preamp_pure_db:+.2f}dB (Margin +{margin_pure_db:.2f}dB) | 8xTP={gate_pure['worst_adversarial_8x_dbtp']:+.2f}dBTP | "
-        f"E02={gate_pure['written_fir_e02_direct_pct']:.2f}%",
+        f"Latency={gate_pure['total_latency_ms']:.2f}ms | Preamp={preamp_pure_db:+.2f}dB ({alt_pol}={alt_pure_preamp_db:+.2f}dB) | "
+        f"Holdout 8xTP={gate_pure['worst_adversarial_8x_dbtp']:+.2f}dBTP | Clips={gate_pure['holdout_limiter_clipped_samples']} | "
+        f"IMD={gate_pure['worst_twotone_imd_dbc']:.1f}dBc",
         flush=True,
     )
+    usb_diff = round(preamp_co_db - preamp_pure_db, 2)
+    usb_note = f"省 {usb_diff:+.2f}dB USB余量, " if usb_diff >= 0.0 else f"硬件分担负向衰减 ({usb_diff:+.2f}dB), "
     print(
         f"        ✓ [方案 B · {args.hw_bands}段EQ协同版] 7-Gate={'ALL PASS' if co_ok else 'WARN'} | "
-        f"PC SW Preamp={preamp_co_db:+.2f}dB (省 {preamp_co_db - preamp_pure_db:+.2f}dB USB余量, SW 8xTP={gate_codesign_sw['worst_adversarial_8x_dbtp']:+.2f}dBTP) "
-        f"+ HW Pre={hw_co_pregain_db:+.2f}dB | DAC 8xTP={gate_codesign_cascade['worst_adversarial_8x_dbtp']:+.2f}dBTP | E02={gate_codesign_cascade['written_fir_e02_direct_pct']:.2f}%",
+        f"PC SW Preamp={preamp_co_db:+.2f}dB ({usb_note}SW 8xTP={gate_codesign_sw['worst_adversarial_8x_dbtp']:+.2f}dBTP) "
+        f"+ HW Pre={hw_co_pregain_db:+.2f}dB | DAC 8xTP={gate_codesign_cascade['worst_adversarial_8x_dbtp']:+.2f}dBTP | "
+        f"级联重建误差={gate_codesign_cascade['written_codesign_vs_pure_max_err_db']:.3f}dB",
         flush=True,
     )
 
@@ -245,6 +314,11 @@ def cmd_run(args: argparse.Namespace) -> None:
         edition=args.edition,
         capture_device=cap_dev,
         playback_device=pb_dev,
+        audio_backend=backend_arg,
+        headroom_policy=pol,
+        limiter_clip_db=DEFAULT_LIMITER_CLIP_DB,
+        companion_preamps=companion_preamps,
+        latency_ms=gate_pure["total_latency_ms"],
     )
     png_path = render_4k_showcase(
         out_dir / f"{slugify(iem_name)}_{args.style}_4k_showcase.png",
@@ -260,14 +334,17 @@ def cmd_run(args: argparse.Namespace) -> None:
 
     primary_gates = gate_pure if args.edition != "hw_8band_codesign" else gate_codesign_cascade
     audit_obj: dict[str, Any] = {
-        "tool": "iem=>hifi (iem-to-hifi v2.1.0 Fundamentalist HuiHiFi DF × Velvet-Amber Electrostatic Over-Ear Reference · Tight-Headroom Dual-Edition)",
+        "tool": "iem=>hifi (iem-to-hifi v2.2.0 Sub-ms Causal · Scheme-C Zero-Crest-Tax 2x2 Headstage · Dual-Policy Tight-Headroom Verifier)",
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "elapsed_seconds": round(time.time() - t0, 2),
         "iem_name": iem_name,
         "style": args.style,
         "spatial_mode": args.spatial,
         "edition_mode": args.edition,
+        "headroom_policy": pol,
+        "latency_mode": args.latency_mode,
         "sample_rate_hz": fs,
+        "companion_headroom_preamps_db": companion_preamps,
         "dominant_rig": bundle["dominant_rig"],
         "rigs_present": bundle["rigs_present"],
         "curves_used": [
@@ -277,6 +354,8 @@ def cmd_run(args: argparse.Namespace) -> None:
         "hangout_index_matches": bundle["hangout_index_matches"],
         "iem_health": hlth,
         "iem_diagnosis": diag,
+        "design_virtual_ears_used": eq_res["design_virtual_ears_used"],
+        "holdout_virtual_ears_used": eq_res["holdout_virtual_ears_used"],
         "post_eq_target_convergence_rmse_db": eq_res["post_eq_target_convergence_rmse_db"],
         "eq_iteration_trace": eq_res["iteration_trace"],
         "eq_transients": tm,
@@ -294,7 +373,7 @@ def cmd_run(args: argparse.Namespace) -> None:
     audit_p = out_dir / "iem_to_hifi_full_audit.json"
     audit_p.write_text(json.dumps(audit_obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    print(f"\n✅ iem=>hifi v2.1.0 全链路调校与双版本七道硬门禁完成！(耗时 {time.time() - t0:.1f}s)", flush=True)
+    print(f"\n✅ iem=>hifi v2.2.0 全链路调校与去水分双版本七道硬门禁完成！(耗时 {time.time() - t0:.1f}s)", flush=True)
     print(f"   • 双版本选择指南 : {exported['choose_edition_guide_md']}", flush=True)
     print(f"   • 完整审计报告   : {audit_p}", flush=True)
     print(f"   • 4K 复核全景图  : {png_path}", flush=True)
@@ -313,7 +392,7 @@ def cmd_run(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="iem=>hifi v2.0.0: 任意健康 IEM 定稿『静电头戴琥珀弥散版』双模式极限调校引擎")
+    p = argparse.ArgumentParser(description="iem=>hifi v2.2.0: 任意健康 IEM <1ms 亚毫秒零压缩空间 × 正交参考靶双模式调校引擎")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("probe", help="自动体检当前 Mac/Windows/Linux 耳机接口、支持采样率与 DSP 依赖状态")
@@ -338,22 +417,22 @@ def main() -> None:
     pf.add_argument("--max-curves", type=int, default=8)
     pf.add_argument("--out", required=True, help="输出曲线包 JSON 路径")
 
-    pr = sub.add_parser("run", help="端到端全自动：检索/导入 HuiHiFi & Hangout 曲线 → 健康度预检 → 定稿琥珀静电调校 → 双版本七门禁与导出")
+    pr = sub.add_parser("run", help="端到端全自动：检索/导入曲线 → 健康度预检 → 正交靶向调校 → <1ms 零压缩空间与双版本七门禁导出")
     pr.add_argument("--iem", default=None, help="耳塞型号名")
     pr.add_argument("--local-fr", action="append", default=None, help="本地频响文件（HuiHiFi .json/.txt 或 Hangout .txt/.csv，支持多次传入）")
     pr.add_argument("--bundle-json", default=None, help="直接复用 fetch 子命令生成的曲线包 JSON")
     pr.add_argument("--rig", choices=["5128", "711", "4128c", "gras"], default=None, help="手动指定本地文件测台类型 (4128c=HuiHiFi, 5128/711=Hangout/Squiglink)")
     pr.add_argument(
         "--style",
-        choices=["velvet_amber_estat", "apex_tactile", "apex_neutral", "apex_warm"],
+        choices=["velvet_amber_estat", "huihifi_df_neutral", "jm1_neutral", "apex_tactile", "apex_neutral", "apex_warm"],
         default="velvet_amber_estat",
-        help="目标音色风格（默认 velvet_amber_estat：v2.0 定稿零压缩反糊 · 静电头戴琥珀弥散版）",
+        help="目标音色风格（默认 velvet_amber_estat 旗舰琥珀静电靶；可选纯客观 huihifi_df_neutral / jm1_neutral 正交并列）",
     )
     pr.add_argument(
         "--spatial",
         choices=["velvet_amber_headstage", "apex_full", "apex_studio", "bypass_eq_only"],
         default="velvet_amber_headstage",
-        help="2×2 空间声场档位（默认 velvet_amber_headstage：MirrorLock 丝绒厅堂 + 2.25-9ms 静电网罩偶极空气光晕）",
+        help="2×2 空间声场档位（默认 velvet_amber_headstage：方案 C 零 Crest 税功率守恒 + Kuhn 频变头影 + 2.25-9ms 偶极光晕）",
     )
     pr.add_argument(
         "--edition",
@@ -361,11 +440,29 @@ def main() -> None:
         dest="edition",
         choices=["both", "pure_software", "hw_8band_codesign"],
         default="both",
-        help="输出版本模式：both 同时输出纯软件版与带8段硬件EQ协同版供用户自选 (默认) | pure_software 仅纯软件版 | hw_8band_codesign 仅带8段EQ协同版",
+        help="输出版本模式：both 同时输出纯软件版与带8段硬件EQ协同版供用户自选 (默认)",
     )
-    pr.add_argument("--samplerate", choices=["auto", "48000", "96000"], default="auto", help="目标采样率（默认 auto：自动适配本机已插耳机接口采样率）")
+    pr.add_argument(
+        "--headroom-policy",
+        choices=["music", "strict"],
+        default="music",
+        help="真峰值余量策略：music (默认，防御 20-20kHz 0dBFS 正弦扫频与 +1.0 dBTP 暴力母带，再释放 ~3 dB 真实响度) | strict (防御未限带 0dBFS 数学方波/PRBS)",
+    )
+    pr.add_argument(
+        "--latency-mode",
+        choices=["ultra_low", "legacy_21ms"],
+        default="ultra_low",
+        help="因果锚点延迟模式：ultra_low (默认 0.67 ms < 1 ms 音画零延迟) | legacy_21ms (旧版 21.3 ms 锚点)",
+    )
+    pr.add_argument(
+        "--audio-backend",
+        choices=["auto", "CoreAudio", "Wasapi", "Alsa"],
+        default="auto",
+        help="导出 CamillaDSP YAML 的音频后端类型（默认 auto 按宿主 OS 自动匹配 CoreAudio/Wasapi/Alsa）",
+    )
+    pr.add_argument("--samplerate", choices=["auto", "48000", "96000"], default="auto", help="目标采样率（默认 auto）")
     pr.add_argument("--virtual-ears", type=int, default=5000, help="耳蜗非对称掩蔽模拟人耳数量（默认 5000）")
-    pr.add_argument("--hw-bands", type=int, choices=[8, 10], default=8, help="硬件超低 Q PEQ 段数（默认 8 段，适配水解3/FreeDSP/Qudelix/FiiO）")
+    pr.add_argument("--hw-bands", type=int, choices=[8, 10], default=8, help="硬件超低 Q PEQ 段数（默认 8 段）")
     pr.add_argument("--all-squig", action="store_true", help="扩展扫描 Squiglink 全网 125+ 评测站")
     pr.add_argument("--max-curves", type=int, default=8)
     pr.add_argument("--capture-device", default=None, help="CamillaDSP 录音虚拟声卡名（留空则自动探测）")

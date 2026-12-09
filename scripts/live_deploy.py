@@ -25,6 +25,8 @@ import wave
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 WS_HOST = "127.0.0.1"
 WS_PORT = 1236  # 避开常见 1234/1235 端口冲突
 STATE_DIR = Path.home() / ".iem_to_hifi_live"
@@ -284,24 +286,27 @@ def probe_audio_environment() -> dict[str, Any]:
     }
 
 
-def _render_yaml_with_devices(src_yaml: Path, capture_dev: str, playback_dev: str) -> str:
-    lines = src_yaml.read_text(encoding="utf-8").splitlines()
-    out: list[str] = []
-    sec = ""
-    for ln in lines:
-        if ln.startswith("  capture:"):
-            sec = "capture"
-        elif ln.startswith("  playback:"):
-            sec = "playback"
-        elif not ln.startswith("    "):
-            sec = ""
-        if sec == "capture" and ln.strip().startswith("device:"):
-            out.append(f"    device: {capture_dev}")
-        elif sec == "playback" and ln.strip().startswith("device:"):
-            out.append(f"    device: {playback_dev}")
-        else:
-            out.append(ln)
-    return "\n".join(out) + "\n"
+def _render_yaml_with_devices(
+    src_yaml: Path,
+    capture_dev: str,
+    playback_dev: str,
+    *,
+    samplerate: int | None = None,
+) -> str:
+    """使用 PyYAML 结构化解析与安全序列化注入音频设备名，彻底杜绝含冒号/引号/井号设备名的字符串拼接损坏。"""
+    cfg = yaml.safe_load(src_yaml.read_text(encoding="utf-8"))
+    if not isinstance(cfg, dict):
+        raise ValueError(f"无效的 CamillaDSP YAML 配置文件: {src_yaml}")
+    devs = cfg.setdefault("devices", {})
+    if samplerate is not None:
+        devs["samplerate"] = int(samplerate)
+    cap = devs.setdefault("capture", {})
+    pb = devs.setdefault("playback", {})
+    if isinstance(cap, dict):
+        cap["device"] = str(capture_dev)
+    if isinstance(pb, dict):
+        pb["device"] = str(playback_dev)
+    return yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True)
 
 
 def _stop_macos_1236() -> bool:

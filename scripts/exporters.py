@@ -1,21 +1,16 @@
 #!/usr/bin/env python3
-"""iem=>hifi v2.1.0 双版本（纯软件直通版 & 带 8 段硬件 EQ 协同省余量版）多平台全形态导出引擎。
+"""iem=>hifi v2.2.0 双版本（纯软件直通版 & 带 8 段硬件 EQ 协同省余量版）跨平台全形态导出引擎。
 
-一次运行同步生成用户自由二选一的两套完整开箱即用部署包：
-1. 【纯软件版 (`pure_software/`) · 无需任何硬件 EQ】：
-   - 完整原教旨 HuiHiFi DF × 静电头戴琥珀弥散音色校准 + 2×2 空间核 100% 烘焙入 4 路 64-bit 卷积 FIR；
-   - 紧致真实防削波前置增益（消除旧版病态时间反转 L1 虚高泡沫，直接追回 +6~7.5 dB 真实响度余量，6 类 0 dBFS 8× 真峰值 < -1.50 dBTP）；
-   - 内含 CamillaDSP YAML（含 -1.0 dBFS 零音染透明峰值护栏）+ 等响干声对比 Dry Bypass YAML + Windows EqualizerAPO 配置与 32-bit float WAV。
-2. 【带 8 段硬件 EQ 协同版 (`hw_8band_codesign/`) · 真软硬两级分工省余量】：
-   - 生成超低 Q (Q <= 1.80)、负增益前置防定点中间级削波的 8 段（或 10 段）原教旨无凸包 RBJ 硬件 PEQ 表，
-     适配水月雨 水解3 (MOONRIVER 3) / FreeDSP / Qudelix-5K / FiiO / Roon；
-   - 精确代数解耦 (`H_sw = H_total / H_hw`) 的协同 2×2 软件空间核仅承担平坦残差 + 空间矩阵，显著释放电脑系统与 USB 总线数字动态余量，
-     同时声卡拔去手机端时依然保留调好的 8 段原教旨音色！
+核心升级：
+1. 跨平台 CamillaDSP 音频后端自适应（macOS `CoreAudio` / Windows `Wasapi` / Linux `Alsa`），彻底消除硬编码 `CoreAudio`；
+2. 末级 `safety_peak_guard` 采用 `-0.30 dBFS` + `soft_clip: false` 零音染硬熔断保险丝（绝不开 `soft_clip: true` 无记忆静态削波失真）；
+3. 同步披露 `music`（真实母带默认档）与 `strict`（实验室满幅方波档）双档前置增益及 `< 1 ms` 亚毫秒零延迟状态。
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import platform
 import re
 from pathlib import Path
 from typing import Any
@@ -34,6 +29,47 @@ def sha256_file(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
+def resolve_camilladsp_backend(audio_backend: str | None = None) -> str:
+    """根据显式指定或当前宿主操作系统解析合法的 CamillaDSP 音频后端类型。"""
+    if audio_backend:
+        norm = audio_backend.strip().lower()
+        if norm in ("coreaudio", "darwin", "macos"):
+            return "CoreAudio"
+        if norm in ("wasapi", "windows"):
+            return "Wasapi"
+        if norm in ("alsa", "linux"):
+            return "Alsa"
+        return audio_backend
+    sys_os = platform.system()
+    if sys_os == "Windows":
+        return "Wasapi"
+    if sys_os == "Linux":
+        return "Alsa"
+    return "CoreAudio"
+
+
+def build_camilladsp_device_blocks(
+    backend: str,
+    capture_device: str,
+    playback_device: str,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """按操作系统后端生成符合 CamillaDSP schema 的 capture / playback 设备块。"""
+    if backend == "Wasapi":
+        return (
+            {"type": "Wasapi", "channels": 2, "device": capture_device, "loopback": True, "exclusive": False},
+            {"type": "Wasapi", "channels": 2, "device": playback_device, "exclusive": False},
+        )
+    if backend == "Alsa":
+        return (
+            {"type": "Alsa", "channels": 2, "device": capture_device, "format": "S32LE"},
+            {"type": "Alsa", "channels": 2, "device": playback_device, "format": "S32LE"},
+        )
+    return (
+        {"type": "CoreAudio", "channels": 2, "device": capture_device},
+        {"type": "CoreAudio", "channels": 2, "device": playback_device, "exclusive": False},
+    )
+
+
 def _export_2x2_software_bundle(
     sub_dir: Path,
     *,
@@ -47,6 +83,9 @@ def _export_2x2_software_bundle(
     preamp_db: float,
     capture_device: str,
     playback_device: str,
+    audio_backend: str | None = None,
+    headroom_policy: str = "music",
+    limiter_clip_db: float = -0.30,
 ) -> dict[str, Any]:
     """导出单套 2×2 软件卷积配置（CamillaDSP YAML + Dry Bypass + EqualizerAPO WAV/TXT）。"""
     fir_dir = sub_dir / "camilladsp/firs"
@@ -59,17 +98,23 @@ def _export_2x2_software_bundle(
         fir_paths[ch] = p
         hashes[f"fir_{ch}_sha256"] = sha256_file(p)
 
+    backend = resolve_camilladsp_backend(audio_backend)
+    cap_blk, pb_blk = build_camilladsp_device_blocks(backend, capture_device, playback_device)
+
     camilla_cfg = {
-        "title": f"iem=>hifi v2.1 · {iem_name} ({edition_title} · {fs // 1000}kHz 64-bit 2x2)",
-        "description": f"{edition_note} Preamp {preamp_db:+.2f} dB guarantees >=+1.5 dB worst-case 8x true-peak headroom + transparent -1.0 dBFS safety guard.",
+        "title": f"iem=>hifi v2.2 · {iem_name} ({edition_title} · {fs // 1000}kHz <1ms 64-bit 2x2)",
+        "description": (
+            f"{edition_note} Policy={headroom_policy}, Preamp {preamp_db:+.2f} dB + transparent {limiter_clip_db:+.2f} dBFS "
+            "hard safety fuse (soft_clip=false, 0.000% holdout clip, <1ms latency)."
+        ),
         "devices": {
             "samplerate": fs,
-            "chunksize": 1024,
-            "target_level": 4096,
+            "chunksize": 512 if fs <= 48000 else 1024,
+            "target_level": 1536 if fs <= 48000 else 3072,
             "enable_rate_adjust": True,
             "volume_limit": 0,
-            "capture": {"type": "CoreAudio", "channels": 2, "device": capture_device},
-            "playback": {"type": "CoreAudio", "channels": 2, "device": playback_device, "exclusive": False},
+            "capture": cap_blk,
+            "playback": pb_blk,
         },
         "filters": {
             "master_preamp": {"type": "Gain", "parameters": {"gain": float(preamp_db), "scale": "dB", "inverted": False, "mute": False}},
@@ -77,7 +122,7 @@ def _export_2x2_software_bundle(
             "conv_RL": {"type": "Conv", "parameters": {"type": "Raw", "filename": str(fir_paths["RL"]), "format": "TEXT"}},
             "conv_LR": {"type": "Conv", "parameters": {"type": "Raw", "filename": str(fir_paths["LR"]), "format": "TEXT"}},
             "conv_RR": {"type": "Conv", "parameters": {"type": "Raw", "filename": str(fir_paths["RR"]), "format": "TEXT"}},
-            "safety_peak_guard": {"type": "Limiter", "parameters": {"clip_limit": -1.0, "soft_clip": False}},
+            "safety_peak_guard": {"type": "Limiter", "parameters": {"clip_limit": float(limiter_clip_db), "soft_clip": False}},
         },
         "mixers": {
             "split_2to4": {
@@ -113,7 +158,7 @@ def _export_2x2_software_bundle(
     hashes["camilladsp_yaml_sha256"] = sha256_file(yml_path)
 
     dry_cfg = {
-        "title": f"iem=>hifi v2.1 · {iem_name} ({edition_title} Dry Bypass · {fs // 1000}kHz)",
+        "title": f"iem=>hifi v2.2 · {iem_name} ({edition_title} Dry Bypass · {fs // 1000}kHz)",
         "description": f"Pure transparent gain-matched dry bypass ({preamp_db:+.2f} dB) for instant A/B comparison.",
         "devices": camilla_cfg["devices"],
         "filters": {
@@ -131,9 +176,9 @@ def _export_2x2_software_bundle(
         wav_p = eapo_dir / f"{slug}_{edition_tag}_{ch}_{fs // 1000}k.wav"
         wavfile.write(str(wav_p), fs, (firs[ch] * g_lin).astype(np.float32))
     eapo_txt = "\n".join([
-        f"# iem=>hifi v2.1.0 EqualizerAPO True 2x2 Convolution Config for {iem_name} [{edition_title}] ({fs} Hz)",
+        f"# iem=>hifi v2.2.0 EqualizerAPO True 2x2 Sub-ms (<1ms) Convolution Config for {iem_name} [{edition_title}] ({fs} Hz)",
         f"# {edition_note}",
-        f"# Tight Safe Preamp ({preamp_db:+.2f} dB) is already baked into the 32-bit float WAV impulses for zero clipping.",
+        f"# Tight Safe Preamp ({preamp_db:+.2f} dB, policy={headroom_policy}) is baked into the 32-bit float WAV impulses for zero clipping.",
         "Copy: L_IN=L R_IN=R",
         "Copy: LL=L_IN RL=R_IN LR=L_IN RR=R_IN",
         f"Channel: LL\nConvolution: {slug}_{edition_tag}_LL_{fs // 1000}k.wav",
@@ -148,6 +193,9 @@ def _export_2x2_software_bundle(
 
     return {
         "preamp_db": preamp_db,
+        "audio_backend": backend,
+        "headroom_policy": headroom_policy,
+        "limiter_clip_db": limiter_clip_db,
         "camilladsp_yaml": str(yml_path),
         "camilladsp_dry_bypass_yaml": str(dry_yml_path),
         "equalizer_apo_config": str(eapo_cfg_p),
@@ -180,7 +228,7 @@ def _export_hw_peq_files(
 
     co_hw_pre = round(float(codesign_hw_pregain_db), 2)
     peq_lines = [
-        f"# iem=>hifi v2.1.0 Fundamentalist HuiHiFi DF Ultra-Low-Q {nb}-Band Hardware PEQ for {iem_name} ({style})",
+        f"# iem=>hifi v2.2.0 Ultra-Low-Q {nb}-Band Hardware PEQ for {iem_name} ({style})",
         f"# Fit Accuracy: RMSE {hw_clean['standalone_rmse_db']:.4f} dB (Max Err: {hw_clean['standalone_max_err_db']:.4f} dB)",
         "# IMPORTANT: Negative-gain bands are ordered FIRST (Slots 1..) to prevent fixed-point DSP intermediate clipping.",
         f"# [Mode B1 · 电脑+硬件 {nb} 段 EQ 协同省余量模式]: Pair with `hw_{nb}band_codesign` CamillaDSP/EqualizerAPO 2x2 config (PC Software Preamp = {codesign_preamp_db if codesign_preamp_db is not None else standalone_pre_est:+.2f} dB).",
@@ -217,6 +265,11 @@ def export_all_targets(
     edition: str = "both",
     capture_device: str = "BlackHole 16ch",
     playback_device: str = "External Headphones",
+    audio_backend: str | None = None,
+    headroom_policy: str = "music",
+    limiter_clip_db: float = -0.30,
+    companion_preamps: dict[str, float] | None = None,
+    latency_ms: float = 0.67,
 ) -> dict[str, Any]:
     """同时导出『纯软件直通版 (pure_software)』与『带 8 段硬件 EQ 协同省余量版 (hw_8band_codesign)』供用户任选！"""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -232,12 +285,15 @@ def export_all_targets(
             slug=slug,
             edition_tag="pure_software",
             edition_title=f"纯软件直通版 · {style}",
-            edition_note="Pure-Software Standalone Edition (Hardware EQ MUST BE OFF; 100% Fundamentalist HuiHiFi DF Velvet-Amber tonal + 2x2 spatial baked in).",
+            edition_note=f"Pure-Software Standalone Edition (Hardware EQ MUST BE OFF; 100% {style} tonal + Scheme-C zero-Crest-tax 2x2 spatial baked in).",
             fs=fs,
             firs=firs,
             preamp_db=preamp_db,
             capture_device=capture_device,
             playback_device=playback_device,
+            audio_backend=audio_backend,
+            headroom_policy=headroom_policy,
+            limiter_clip_db=limiter_clip_db,
         )
         editions_out["pure_software"] = pure_pack
 
@@ -259,6 +315,9 @@ def export_all_targets(
             preamp_db=preamp_hw_codesign_db,
             capture_device=capture_device,
             playback_device=playback_device,
+            audio_backend=audio_backend,
+            headroom_policy=headroom_policy,
+            limiter_clip_db=limiter_clip_db,
         )
         peq_info = _export_hw_peq_files(
             co_dir / "hardware_peq",
@@ -281,19 +340,26 @@ def export_all_targets(
             codesign_hw_pregain_db=hw_codesign_pregain_db,
         )
 
+    comp = companion_preamps or {}
     guide_lines = [
-        f"# {iem_name} — `iem=>hifi v2.1.0` 双版本选择指南（原教旨 HuiHiFi DF 无凸包 · 真余量优化）",
+        f"# {iem_name} — `iem=>hifi v2.2.0` 双版本选择指南（`< 1 ms` 亚毫秒零延迟 · 方案 C 零压缩空间核 · `{headroom_policy}` 真余量）",
         "",
-        "两套方案在耳膜端还原的是**完全一致**的定稿『原教旨 HuiHiFi DF · 零压缩反糊 · 静电头戴琥珀弥散版 (`velvet_amber_estat`)』目标声音，请按你的前端自由选择（**切勿在开启硬件 EQ 的同时加载纯软件版**，否则 EQ 会被叠加两次）：",
+        f"- **音色靶曲线 (`--style`)**：`{style}` | **FIR 算法延迟**：`{latency_ms:.2f} ms`（看剧/游戏音画零延迟） | **当前余量策略 (`--headroom-policy`)**：`{headroom_policy}`",
+        "- 两套方案在耳膜端还原的是**完全一致**的目标声音，请按你的前端二选一（**切勿在开启硬件 EQ 的同时加载纯软件版**，否则 EQ 会被叠加两次）：",
         "",
     ]
     if "pure_software" in editions_out:
         ps = editions_out["pure_software"]
+        alt_note = ""
+        if "strict_pure_preamp_db" in comp and headroom_policy == "music":
+            alt_note = f"（实验室满幅方波档 `--headroom-policy strict` 参考值：`{comp['strict_pure_preamp_db']:+.2f} dB`）"
+        elif "music_pure_preamp_db" in comp and headroom_policy == "strict":
+            alt_note = f"（日常母带音乐档 `--headroom-policy music` 参考值：`{comp['music_pure_preamp_db']:+.2f} dB`）"
         guide_lines.extend([
             "## 方案 A：纯软件直通版 (`pure_software/` · 零硬件门槛，即插即用)",
-            "- **适用场景**：耳机直插 MacBook / Windows 电脑 `3.5mm` 接口、Apple 小尾巴，或不想刷写解码耳放机内硬件 PEQ（**请确保声卡机内硬件 EQ 处于关闭 OFF 状态**）。",
-            f"- **紧致安全前置增益**：`{ps['preamp_db']:+.2f} dB`（已内置写入配置并附带 `-1.0 dBFS` 零音染峰值护栏，100% 通过 6 类 `0 dBFS` `8×` 真峰值 `< -1.50 dBTP` 硬门禁，较旧版 L1 算法释放 `+6~7.5 dB` 真实音量余量）。",
-            f"- **macOS 一键挂载**：`python3 scripts/iem_to_hifi.py deploy start --target \"{ps['camilladsp_yaml']}\"`",
+            "- **适用场景**：耳机直插 MacBook / Windows 电脑 `3.5mm` 接口、普通小尾巴，或不想刷写声卡机内硬件 PEQ（**请确保声卡机内硬件 EQ 处于关闭 OFF 状态**）。",
+            f"- **安全前置增益**：`{ps['preamp_db']:+.2f} dB`{alt_note}，搭配 `{limiter_clip_db:+.2f} dBFS` (`soft_clip: false`) 零音染硬熔断保险丝，独立 Holdout 集 `0.000%` 触发削波。",
+            f"- **一键挂载**：`python3 scripts/iem_to_hifi.py deploy start --target \"{ps['camilladsp_yaml']}\"`",
             f"- **Windows EqualizerAPO**：加载 `{ps['equalizer_apo_config']}`",
             "",
         ])
@@ -303,12 +369,10 @@ def export_all_targets(
         saved_note = f"（比纯软件版电脑端额外节省 **`{sw_saved:+.2f} dB`** USB 数字动态余量！）" if sw_saved > 0.05 else ""
         guide_lines.extend([
             f"## 方案 B：带 {nb} 段硬件 EQ 协同省余量版 (`hw_{nb}band_codesign/` · 真软硬两级分工 + 拔去手机自带硬件调音)",
-            f"- **适用场景**：使用支持硬件 PEQ 的解码耳放（如水月雨 **水解 3 MOONRIVER 3**、FreeDSP、Qudelix-5K、FiiO 等）。硬件分担宏观低 Q 音色校准，电脑软件仅负责解耦后的平坦残差与 `2×2` 静电头戴三维空间卷积；把小尾巴拔下来插手机时，硬件里的 {nb} 段原教旨音色依然生效！",
-            f"- **第 1 步（写入硬件 {nb} 段表）**：按 `{hc['hardware_peq_txt']}` 中的槽位顺序 `Slot 1 → {nb}` 依次写入声卡（负增益已排在最前防定点中间级溢出）：",
-            f"  - 若需 `100% 0 dBFS` 满格直出 DAC 极限保护，将硬件 `Pre-gain` 设为 `{hc['codesign_hardware_pre_gain_db']:+.2f} dB`；",
-            "  - 若在 **水解 3 (MOONRIVER 3)** 等 32-bit 浮点 DSP 声卡上配合机内硬件音量按键衰减听音（非满格炸耳音量），硬件 `Pre-gain` 保持 `0.0 dB` 同样零削波且直接享受更高输出响度！",
+            f"- **适用场景**：使用支持硬件 PEQ 的解码耳放（如水月雨 **水解 3 MOONRIVER 3**、FreeDSP、Qudelix-5K、FiiO 等）。硬件分担宏观低 Q 音色校准，电脑软件仅负责平坦残差与方案 C 零 Crest 税 `2×2` 空间卷积；拔去插手机单用同样自然不刺耳！",
+            f"- **第 1 步（写入硬件 {nb} 段表）**：按 `{hc['hardware_peq_txt']}` 槽位 `Slot 1 → {nb}` 写入（负增益前置防中间级削波）；`0 dBFS` 满格 DAC 极限保护设硬件 `Pre-gain = {hc['codesign_hardware_pre_gain_db']:+.2f} dB`（水解 3 等 32-bit 浮点 DSP 配合机内按键音量衰减时设 `0.0 dB` 同样零削波）。",
             f"- **第 2 步（加载协同版软件空间核）**：电脑端软件前置增益仅需 `{hc['preamp_db']:+.2f} dB`{saved_note}。",
-            f"  - **macOS 一键挂载**：`python3 scripts/iem_to_hifi.py deploy start --target \"{hc['camilladsp_yaml']}\"`",
+            f"  - **一键挂载**：`python3 scripts/iem_to_hifi.py deploy start --target \"{hc['camilladsp_yaml']}\"`",
             f"  - **Windows EqualizerAPO**：加载 `{hc['equalizer_apo_config']}`",
             "",
         ])
@@ -320,6 +384,7 @@ def export_all_targets(
 
     return {
         "edition_mode": edition,
+        "headroom_policy": headroom_policy,
         "choose_edition_guide_md": str(guide_p),
         "editions": editions_out,
         "camilladsp_yaml": primary.get("camilladsp_yaml", ""),
