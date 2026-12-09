@@ -187,6 +187,8 @@ class TestIemToHifiV22(unittest.TestCase):
         self.assertTrue(g_music["all_7_gates_passed"], msg=str(g_music["gates"]))
         self.assertTrue(g_strict["all_7_gates_passed"], msg=str(g_strict["gates"]))
         self.assertEqual(g_music["holdout_limiter_clipped_samples"], 0)
+        self.assertLessEqual(g_music["written_side_comb_ripple_ptp_db"], 0.45)
+        self.assertGreaterEqual(g_music["written_wet_vocal_iacc_retention"], 0.90)
 
         # 1) 仅需高频空气补偿的耳塞：IEC 母带包络使纯软件 music 档免交超声余量税，而在 strict 档下软硬协同显著省余量
         pre_co, mar_co_sw, mar_co_tot, firs_cas, hw_pre = compute_codesign_safe_preamp_db(
@@ -243,6 +245,19 @@ class TestIemToHifiV22(unittest.TestCase):
         g_lopsided = run_6gate_verification(firs_lopsided_side, pre_music, mar_music, sp, eq_res["transients"], fs=fs, anchor=anc, headroom_policy="music")
         self.assertFalse(g_lopsided["gates"]["gate4_written_fir_center_side_and_azimuth"])
 
+        # 反向故障注入测试 4：若注入旧版强 t=0 反相负串扰扩展器 (干人声仍 0.000 dB 居中，但微湿人声被解构为环绕散焦)，新增湿人声 IACC 门禁必须拦截！
+        m_ch = 0.5 * (firs_pure["LL"] + firs_pure["RL"])
+        s_ch = 0.5 * (firs_pure["LL"] - firs_pure["RL"])
+        firs_wet_defocus = {
+            "LL": m_ch + 2.2 * s_ch,
+            "RL": m_ch - 2.2 * s_ch,
+            "RR": m_ch + 2.2 * s_ch,
+            "LR": m_ch - 2.2 * s_ch,
+        }
+        g_defocus = run_6gate_verification(firs_wet_defocus, pre_music, mar_music, sp, eq_res["transients"], fs=fs, anchor=anc, headroom_policy="music")
+        self.assertFalse(g_defocus["gates"]["gate6_spatial_lock_and_zero_crest_tax"])
+        self.assertLess(g_defocus["written_wet_vocal_iacc_retention"], 0.80)
+
     def test_probe_reports_anti_hiss_bitdepth_and_volume_telemetry(self) -> None:
         env = probe_audio_environment()
         self.assertIn("os", env)
@@ -285,6 +300,7 @@ class TestIemToHifiV22(unittest.TestCase):
                 parsed = yaml.safe_load(yml_p.read_text(encoding="utf-8"))
                 self.assertEqual(parsed["devices"]["capture"]["type"], backend)
                 self.assertEqual(parsed["devices"]["playback"]["type"], backend)
+                self.assertEqual(parsed["devices"]["resampler"], {"type": "AsyncSinc", "profile": "Accurate"})
                 self.assertFalse(parsed["filters"]["safety_peak_guard"]["parameters"]["soft_clip"])
 
                 # 注入带冒号、井号、双引号的极端设备名验证 YAML 100% 合法可解析

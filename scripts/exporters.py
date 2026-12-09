@@ -112,6 +112,7 @@ def _export_2x2_software_bundle(
             "chunksize": 512 if fs <= 48000 else 1024,
             "target_level": 2048 if fs <= 48000 else 4096,
             "enable_rate_adjust": True,
+            "resampler": {"type": "AsyncSinc", "profile": "Accurate"},
             "volume_limit": 0,
             "capture": cap_blk,
             "playback": pb_blk,

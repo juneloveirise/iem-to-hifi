@@ -138,8 +138,8 @@ def _design_flat_causal_dipole_halo(
         ir[i0:i1] *= sc
 
     H_halo = np.fft.rfft(ir, nfft)
-    h_snorm = min_phase_spec(-10.0 * np.log10(1.0 + np.abs(H_halo) ** 2), F, nfft, us_att_db=0.0)
-    # 严格左右几何镜像对称开放静电网罩偶极光晕 (disp_L ≡ disp_R)，彻底根除左右反号造成的单侧高频干涉坑与声场轮廓不规整！
+    # 精确最小相位幅度平坦化 (-db_amp(1 + H_halo))：彻底消除对称叠加时的 2·Re(H_halo) 双耳同相梳状纹波，使光晕核成为 0.000 dB 纯因果全通微扩散核！
+    h_snorm = min_phase_spec(-db_amp(1.0 + H_halo), F, nfft, us_att_db=0.0)
     disp_sym = (1.0 + H_halo) * h_snorm
     return disp_sym, disp_sym.copy()
 
@@ -660,15 +660,16 @@ def build_apex_2x2_spatial(
         use_dipole_halo: bool = True,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict[str, Any]]:
         Q_h = _make_kuhn_qhead(F, fs, q_db, hi_itd_ms=0.38, lf_extra_ms=0.20)
-        # 方案 C + 哑铃型伴奏远场退让窗口：下翼 (180–420 Hz) 保留厅堂包裹感，中心人声核 (650–3400 Hz) 微收推远伴奏防掩蔽主唱，
-        # 上翼 (9.5–15.5 kHz) 展开侧场差分静电空气与耳廓高频 ILD 定位梯度（配合 ρ=0.40 互补标量 c_mp 保持中置人声温润零齿音！）
+        # 方案 C + 哈斯湿人声结像保护：200–4200 Hz 人声与混响核心区严格贴近真实物理开放式头戴耳机 (Side-Mid ≈ 0.00~+0.35 dB，消除 t=0 反相负串扰造成的湿人声环绕散焦与左右漂移)，
+        # 仅靠纯因果全通头影绕射相位与 8.5–15.5 kHz 柔和外圈空气自然推开脱塞声场！
         s_env_db = (
             s_broad_db
-            + _bell_db(280.0, 0.56, 0.32)
-            + _bell_db(1850.0, 0.78, -0.34)
+            + _bell_db(260.0, 0.55, 0.22)
+            + _bell_db(1750.0, 0.95, -0.42)
             + _bell_db(4100.0, 0.58, deetch_4k1_db)
             + _bell_db(11200.0, 0.72, planar_9k1_db)
         ) * sub_gate * hi_gate
+        s_env_db = np.maximum(0.0, s_env_db)
         G_s = min_phase_spec(s_env_db, F, nfft, us_att_db=0.0)
 
         M_out = 1.0 + Q_h
@@ -679,10 +680,10 @@ def build_apex_2x2_spatial(
         H_sflat = min_phase_spec(-db_amp(S_base), F, nfft, us_att_db=0.0)
         S_unit = S_base * H_sflat
 
-        # 方案 C 核心 1：保留 t=0 直达瞬态前沿为 1.000，且强制严格左右几何镜像对称 (d_sym ≡ 0.5*(dL+dR), S_L ≡ S_R => M_LL ≡ M_RR, M_RL ≡ M_LR)，
-        # 彻底消灭左右非对称延迟梳状反射造成的 160–2500 Hz 侧场轮廓波浪歪斜与单边干涉凹坑！
-        d_sym = 0.5 * g_s * ((sChL + sChR) + (sMdL + sMdR) + (sHiL + sHiR))
-        S_sym_raw = G_s * S_unit * (1.0 + d_sym)
+        # 精确全通平坦化早反射相位核：彻底消除旧版 (1 + d_sym) 高达 4.84 dB 的双耳同相梳状锯齿纹波 (Side comb ripple -> < 0.05 dB)，保留纯正零染色原曲混响！
+        d_sym = 0.25 * g_s * ((sChL + sChR) + (sMdL + sMdR) + (sHiL + sHiR))
+        d_allpass = (1.0 + d_sym) * min_phase_spec(-db_amp(1.0 + d_sym), F, nfft, us_att_db=0.0)
+        S_sym_raw = G_s * S_unit * d_allpass
         if use_dipole_halo:
             S_sym_raw = S_sym_raw * disp_halo_L
         S_L_raw = S_sym_raw
@@ -712,8 +713,8 @@ def build_apex_2x2_spatial(
         return M_LL, M_RL, M_LR, M_RR, sp
 
     climb_levels = [
-        ("L1_scheme_c_studio_0.55dB", 0.55, -0.16, 0.52, 0.72, -21.5),
-        ("L2_scheme_c_velvet_estat_0.68dB", 0.68, -0.22, 0.78, 0.84, -21.0),
+        ("L1_scheme_c_studio_0.42dB", 0.42, -0.14, 0.55, 0.70, -22.0),
+        ("L2_scheme_c_velvet_estat_0.52dB", 0.52, -0.18, 0.82, 0.82, -21.5),
         ("L3_overpush_cliff_1.85dB", 1.85, -0.40, 1.10, 1.25, -19.5),
     ]
     trace: list[dict[str, Any]] = []

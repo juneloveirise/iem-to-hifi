@@ -22,6 +22,7 @@ import math
 from typing import Any
 
 import numpy as np
+from scipy.ndimage import gaussian_filter1d
 from scipy.signal import butter, fftconvolve, hilbert, resample_poly, sosfilt
 
 EDGES_13 = [100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 8000, 10000, 12500, 16000]
@@ -534,11 +535,66 @@ def run_6gate_verification(
     gd_ptp_ok = eq_transients.get("wideband_gd_ptp_200_16k_us", 0.0) <= 550.0
     g1_pass = (eq_transients["csd_t30_hf_us"] <= csd_limit_us) and net_csd_ok and gd_std_ok and gd_ptp_ok and (abs(eq_transients["gd_60hz_ms"]) <= 1.20)
 
-    # Gate 6: 空间锁定 + 人声核心防伴奏掩蔽 (600–3600Hz Side-Mid <= +1.50dB) + 方案 C 防压缩空间动态透明性硬门禁
+    # Gate 6: 空间锁定 + 人声核心防伴奏掩蔽 (600–3600Hz Side-Mid <= +1.50dB) + 写盘零侧场梳状纹波 + 写盘湿人声结像稳固度 + 方案 C 防压缩空间动态透明性硬门禁
+    fg_rip = np.geomspace(150.0, min(16000.0, nyq * 0.86), 768)
+    sm_w_db = 20.0 * np.log10(np.maximum(np.abs(sL_w), 1e-12) / np.maximum(np.abs(fL), 1e-12))
+    sm_log = np.interp(fg_rip, F, sm_w_db)
+    dlog_r = float(np.log2(fg_rip[1] / fg_rip[0]))
+    sm_trend = gaussian_filter1d(sm_log, sigma=max(1.0, 0.28 / dlog_r), mode="nearest")
+    mk_rip = (fg_rip >= 200.0) & (fg_rip <= min(15000.0, nyq * 0.84))
+    written_side_comb_ripple_ptp_db = round(float(np.ptp((sm_log - sm_trend)[mk_rip])) if np.any(mk_rip) else 0.0, 4)
+
+    # 确定性微湿人声探针 (居中主唱干声 + 左右独立早期混响/Doubler 湿声，基准 IACC ≈ 0.60)：严防 t=0 反相负串扰将湿人声解构为环绕散焦或左右乱偏
+    rng_wet = np.random.default_rng(20261209)
+    n_wet = int(round(0.60 * fs))
+    t_wet = np.arange(n_wet, dtype=np.float64) / fs
+    sos_voc_src = butter(3, [180.0 / nyq, min(4200.0, nyq * 0.85) / nyq], btype="bandpass", output="sos")
+    dry_voc = sosfilt(sos_voc_src, rng_wet.standard_normal(n_wet)) * (0.55 + 0.45 * (np.sin(2.0 * math.pi * 3.5 * t_wet) ** 2))
+    wet_L = np.zeros(n_wet, dtype=np.float64)
+    wet_R = np.zeros(n_wet, dtype=np.float64)
+    for d_ms_l, d_ms_r, g_tap in (
+        (5.3, 6.1, 0.24),
+        (8.9, 9.7, -0.20),
+        (13.1, 14.3, 0.17),
+        (17.7, 18.9, -0.14),
+        (23.3, 24.7, 0.11),
+        (29.1, 31.3, -0.09),
+    ):
+        dl = max(1, int(round(d_ms_l * fs / 1000.0)))
+        dr = max(1, int(round(d_ms_r * fs / 1000.0)))
+        if dl < n_wet:
+            wet_L[dl:] += g_tap * dry_voc[:-dl]
+        if dr < n_wet:
+            wet_R[dr:] += (-g_tap if (dl % 2 == 0) else g_tap) * dry_voc[:-dr]
+    # 使左右湿声与干声完全正交独立
+    wet_R_ind = sosfilt(sos_voc_src, rng_wet.standard_normal(n_wet)) * 0.16
+    wet_R = 0.75 * wet_R + 0.25 * wet_R_ind
+    sig_wet = np.column_stack([dry_voc + wet_L, dry_voc + wet_R])
+    out_wet_full = apply_2x2_fir(sig_wet, firs, 0.0)
+    out_wet = out_wet_full[lag_L : lag_L + n_wet]
+    sos_iacc_v = butter(4, [500.0 / nyq, min(3500.0, nyq * 0.85) / nyq], btype="bandpass", output="sos")
+    in_v = sosfilt(sos_iacc_v, sig_wet, axis=0)
+    out_v = sosfilt(sos_iacc_v, out_wet, axis=0)
+    win_50 = max(64, int(round(0.050 * fs)))
+    iacc_in_frames: list[float] = []
+    iacc_out_frames: list[float] = []
+    for s0 in range(win_50, n_wet - win_50, win_50):
+        seg_i = in_v[s0 : s0 + win_50]
+        seg_o = out_v[s0 : s0 + win_50]
+        den_i = math.sqrt(float(np.sum(seg_i[:, 0] ** 2) * np.sum(seg_i[:, 1] ** 2))) + 1e-30
+        den_o = math.sqrt(float(np.sum(seg_o[:, 0] ** 2) * np.sum(seg_o[:, 1] ** 2))) + 1e-30
+        iacc_in_frames.append(float(np.sum(seg_i[:, 0] * seg_i[:, 1])) / den_i)
+        iacc_out_frames.append(float(np.sum(seg_o[:, 0] * seg_o[:, 1])) / den_o)
+    wet_vocal_iacc_in = float(np.mean(iacc_in_frames)) if iacc_in_frames else 1.0
+    wet_vocal_iacc_out = float(np.mean(iacc_out_frames)) if iacc_out_frames else 1.0
+    written_wet_vocal_iacc_retention = round(float(wet_vocal_iacc_out / max(wet_vocal_iacc_in, 1e-6)), 4)
+
     g6_pass = (
         spatial_metrics["sub_25_80hz_IACC"] >= 0.998
         and spatial_metrics["vocal_core_1k_3k6_IACC"] >= 0.935
         and spatial_metrics.get("vocal_core_600_3k6_side_over_mid_max_db", 0.0) <= 1.50
+        and written_side_comb_ripple_ptp_db <= 0.55
+        and written_wet_vocal_iacc_retention >= 0.88
         and spatial_metrics["binaural_comb_err_db"] <= 0.005
         and spatial_metrics["e2e_lowmid_t20_ms"] <= 8.8
         and spatial_metrics["e2e_hf_onset_retention_pct"] >= 98.0
@@ -593,4 +649,8 @@ def run_6gate_verification(
         "written_fir_body_200_1k_lag_L_ms": lag_pbLw,
         "written_fir_body_200_1k_lag_R_ms": lag_pbRw,
         "written_fir_vocal_240_4500_lr_split_ms": lr_split_ms,
+        "written_side_comb_ripple_ptp_db": written_side_comb_ripple_ptp_db,
+        "written_wet_vocal_iacc_in": round(wet_vocal_iacc_in, 4),
+        "written_wet_vocal_iacc_out": round(wet_vocal_iacc_out, 4),
+        "written_wet_vocal_iacc_retention": written_wet_vocal_iacc_retention,
     }
