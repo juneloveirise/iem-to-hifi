@@ -534,10 +534,11 @@ def run_6gate_verification(
     gd_ptp_ok = eq_transients.get("wideband_gd_ptp_200_16k_us", 0.0) <= 550.0
     g1_pass = (eq_transients["csd_t30_hf_us"] <= csd_limit_us) and net_csd_ok and gd_std_ok and gd_ptp_ok and (abs(eq_transients["gd_60hz_ms"]) <= 1.20)
 
-    # Gate 6: 空间锁定 + 方案 C 防压缩空间动态透明性硬门禁 (ρ=0.40 功率守恒 <= 0.25 dB 且 ΔCrestFactor >= -0.15 dB)
+    # Gate 6: 空间锁定 + 人声核心防伴奏掩蔽 (600–3600Hz Side-Mid <= +1.50dB) + 方案 C 防压缩空间动态透明性硬门禁
     g6_pass = (
         spatial_metrics["sub_25_80hz_IACC"] >= 0.998
         and spatial_metrics["vocal_core_1k_3k6_IACC"] >= 0.935
+        and spatial_metrics.get("vocal_core_600_3k6_side_over_mid_max_db", 0.0) <= 1.50
         and spatial_metrics["binaural_comb_err_db"] <= 0.005
         and spatial_metrics["e2e_lowmid_t20_ms"] <= 8.8
         and spatial_metrics["e2e_hf_onset_retention_pct"] >= 98.0

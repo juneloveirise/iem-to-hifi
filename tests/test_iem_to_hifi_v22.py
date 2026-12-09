@@ -144,6 +144,8 @@ class TestIemToHifiV22(unittest.TestCase):
         np.testing.assert_allclose(M_RL, M_LR, atol=1e-12)
         self.assertLessEqual(sp["side_100_16k_sliding_1_6oct_max_db"], 1e-4)
         self.assertLessEqual(sp["hardpan_100_16k_sliding_1_6oct_max_db"], 1e-4)
+        # 验证哑铃型伴奏远场退让窗口：600–3600 Hz 人声核心区 Side - Mid <= +1.50 dB，严防中频伴奏越权掩蔽中心主唱！
+        self.assertLessEqual(sp["vocal_core_600_3k6_side_over_mid_max_db"], 1.50)
 
         # 验证缓存深拷贝安全性
         M_LL_mut = M_LL.copy()

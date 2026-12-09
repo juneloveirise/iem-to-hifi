@@ -438,6 +438,15 @@ def evaluate_spatial_metrics(
         max(float(np.mean(0.5 * (np.abs(sL_full[m_chest | m_mid]) ** 2 + np.abs(sR_full[m_chest | m_mid]) ** 2))), 1e-30)
         / max(float(np.mean(0.5 * (np.abs(oL_full[m_chest | m_mid]) ** 2 + np.abs(oR_full[m_chest | m_mid]) ** 2))), 1e-30)
     ))
+    # 测量 600–3600 Hz 人声核心区 1/3-Oct 频段内两侧伴奏相对中心人声的最大增益差 (Side - Mid)，严防中频伴奏越权挤压掩蔽主唱！
+    vocal_ms_bands = [(600, 800), (800, 1100), (1100, 1600), (1600, 2400), (2400, 3600)]
+    vocal_side_over_mid_vals: list[float] = []
+    for f_a, f_b in vocal_ms_bands:
+        mk_v = (F >= f_a) & (F <= f_b)
+        pm_v = float(np.mean(0.5 * (np.abs(oL_full[mk_v]) ** 2 + np.abs(oR_full[mk_v]) ** 2)))
+        ps_v = float(np.mean(0.5 * (np.abs(sL_full[mk_v]) ** 2 + np.abs(sR_full[mk_v]) ** 2)))
+        vocal_side_over_mid_vals.append(float(10.0 * math.log10(max(ps_v, 1e-30) / max(pm_v, 1e-30))))
+    vocal_core_side_over_mid_max_db = round(float(max(vocal_side_over_mid_vals)), 3)
 
     ipd_side_deg = math.sqrt(float(np.mean(np.rad2deg(np.angle(sL_full[m_chest | m_mid] * np.conj(sR_full[m_chest | m_mid]))) ** 2)))
     sub_xtalk = 10.0 * math.log10(max(float(np.mean(np.abs(M_RL[m_sub]) ** 2) / max(float(np.mean(np.abs(M_LL[m_sub]) ** 2)), 1e-30)), 1e-12))
@@ -566,6 +575,7 @@ def evaluate_spatial_metrics(
         "chest_180_650hz_ASW_pct": round(asw_ch_pct, 2),
         "mid_500_2000hz_ASW_pct": round(asw_mid_pct, 2),
         "vocal_core_1k_3k6_IACC": round(ia_vc, 4),
+        "vocal_core_600_3k6_side_over_mid_max_db": vocal_core_side_over_mid_max_db,
         "air_5k_13k5_ASW_pct": round(asw_air_pct, 2),
         "side_stereo_width_boost_db": round(side_width_db, 2),
         "estat_dipole_halo_2p2_9p5ms_db": halo_2_9ms_db,
@@ -650,10 +660,12 @@ def build_apex_2x2_spatial(
         use_dipole_halo: bool = True,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict[str, Any]]:
         Q_h = _make_kuhn_qhead(F, fs, q_db, hi_itd_ms=0.38, lf_extra_ms=0.20)
-        # 方案 C + M/S 差分高频空气定位：彻底取消 245 Hz 侧场中低频凸包，并在 9.5–15.5 kHz 注入侧场差分静电空气与耳廓高频 ILD 定位梯度
-        # （配合 ρ=0.40 互补功率标量 c_mp，自动使正中主唱 Mid 高频温润零齿音，而将空气解析度与方位定位转移至双耳差分侧场！）
+        # 方案 C + 哑铃型伴奏远场退让窗口：下翼 (180–420 Hz) 保留厅堂包裹感，中心人声核 (650–3400 Hz) 微收推远伴奏防掩蔽主唱，
+        # 上翼 (9.5–15.5 kHz) 展开侧场差分静电空气与耳廓高频 ILD 定位梯度（配合 ρ=0.40 互补标量 c_mp 保持中置人声温润零齿音！）
         s_env_db = (
             s_broad_db
+            + _bell_db(280.0, 0.56, 0.32)
+            + _bell_db(1850.0, 0.78, -0.34)
             + _bell_db(4100.0, 0.58, deetch_4k1_db)
             + _bell_db(11200.0, 0.72, planar_9k1_db)
         ) * sub_gate * hi_gate
