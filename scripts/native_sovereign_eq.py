@@ -529,11 +529,14 @@ def optimize_native_sovereign_eq(
     if all_coupler:
         w_band *= 1.0 - 0.30 * np.exp(-0.5 * ((np.log2(f_eval) - math.log2(8300.0)) / 0.20) ** 2)
 
-    uair_pos_taper = 1.0 - 0.58 * quintic_step((f_eval - 13200.0) / 4800.0)
+    # 科学高频延伸准则 (>10.5 kHz 个体耳道半波驻波信任渐进封顶)：
+    # >10.5 kHz 半波长 <1.6 cm 随用户耳道插深剧烈漂移且耦合腔存在高频伪影，严禁做 >+3.5 dB 宽带盲目硬顶！
+    # 8.5–10.8 kHz 允许聚焦填谷，>11.5 kHz 正增益平滑渐进收敛至 <=+1.8 dB 自然延伸（超高频空间空气与定位交由 2x2 Side 差分空气通道承担！）
+    uair_pos_taper = 1.0 - 0.72 * quintic_step((f_eval - 10200.0) / 5600.0)
     macro_weighted = np.where(macro_err > 0.0, macro_err * w_band * uair_pos_taper, macro_err * w_band)
 
     cap_bass = 7.0 if is_healthy else 5.5
-    cap_hi = (5.6 * uair_pos_taper + 1.2 * (1.0 - uair_pos_taper)) if is_healthy else 4.5
+    cap_hi = (3.9 * uair_pos_taper + 1.0 * (1.0 - uair_pos_taper)) if is_healthy else 3.0
     cap_vec = cap_bass * quintic_step((170.0 - f_eval) / 95.0) + cap_hi * (1.0 - quintic_step((170.0 - f_eval) / 95.0))
     eq_stage1_ev = cap_vec * np.tanh(macro_weighted / np.maximum(cap_vec, 0.5))
     eq_stage1_ev -= float(np.interp(math.log10(500.0), np.log10(f_eval), eq_stage1_ev))
@@ -623,6 +626,12 @@ def optimize_native_sovereign_eq(
     res = minimize(obj, np.zeros(8, dtype=np.float64), method="Powell", bounds=bnds_8, options={"maxiter": 45, "ftol": 1e-3})
     eq_final_ev = eq_stage1_ev + (res.x @ B8_ev)
     eq_final_ev -= float(np.interp(math.log10(500.0), np.log10(f_eval), eq_final_ev))
+    # Stage 2 后终极耳道驻波安全护栏：防止 12.6 kHz 基函数在极高频叠加出硬锐金属刺 (>11.5 kHz 正增益平滑收敛至 <= +2.1 dB)
+    uhf_cap_ev = 4.2 - 2.3 * quintic_step((f_eval - 10500.0) / 5200.0)
+    mk_uhf_guard = f_eval >= 10500.0
+    eq_final_ev[mk_uhf_guard] = np.minimum(eq_final_ev[mk_uhf_guard], uhf_cap_ev[mk_uhf_guard])
+    eq_final_ev = _smooth_log_gaussian(f_eval, eq_final_ev, 0.06)
+    eq_final_ev -= float(np.interp(math.log10(500.0), np.log10(f_eval), eq_final_ev))
 
     eq_final_F = _ev_to_F(eq_final_ev)
     tm_stage1 = evaluate_eq_transients(_ev_to_F(eq_stage1_ev), F, fs, nfft)
@@ -686,18 +695,25 @@ def fit_ultralowq_hardware_peq(
     if n_bands == 10:
         f_ranges = [
             (25, 58), (60, 125), (120, 230), (230, 520), (500, 1100),
-            (1050, 2300), (2300, 4400), (4600, 7600), (7800, 12200), (12200, min(17500, int(f_hi))),
+            (1050, 2300), (2300, 4400), (4600, 7800), (8400, 11800), (11800, min(15800, int(f_hi))),
         ]
     else:
         n_bands = 8
         f_ranges = [
             (25, 78), (90, 235), (240, 620), (850, 2300),
-            (2400, 4800), (5000, 8000), (8200, 12800), (12800, min(17600, int(f_hi))),
+            (2400, 4800), (5000, 8100), (8400, 11800), (11800, min(15800, int(f_hi))),
         ]
 
     b_flat: list[tuple[float, float]] = []
-    for flo, fhi in f_ranges:
-        b_flat.extend([(math.log(flo), math.log(fhi)), (0.42, 1.80), (-6.0, 6.0)])
+    for idx_b, (flo, fhi) in enumerate(f_ranges):
+        if idx_b == n_bands - 2:
+            # 8.4–11.8 kHz 空气凹谷桥接段：强制聚焦 Q >= 1.10、正增益 <= +3.5 dB，严防宽裙边向下泄漏到 6.2–8.2 kHz 人声齿音带！
+            b_flat.extend([(math.log(flo), math.log(fhi)), (1.10, 1.95), (-5.0, 3.5)])
+        elif idx_b == n_bands - 1:
+            # >11.8 kHz 极高频收敛段：彻底废除 17.2 kHz Q=0.65 +4.7 dB 类宽裙边硬顶！强制 Q >= 0.90、正增益 <= +1.8 dB
+            b_flat.extend([(math.log(flo), math.log(fhi)), (0.90, 1.85), (-4.5, 1.8)])
+        else:
+            b_flat.extend([(math.log(flo), math.log(fhi)), (0.42, 1.80), (-6.0, 5.5)])
 
     def hw_obj(p: np.ndarray) -> float:
         sos = np.vstack([rbj_pk_sos(math.exp(p[3 * k]), p[3 * k + 1], p[3 * k + 2], fs) for k in range(n_bands)])
@@ -705,11 +721,13 @@ def fit_ultralowq_hardware_peq(
         m = db_amp(h)
         off = float(np.interp(500.0, f_fit, m))
         err = m - t_eq
-        # 柔性限制硬件端 >9 kHz 正增益不超过 +4.5 dB（剩余微空气增益交由 64-bit 电脑端软件核承担），防止高敏 IEM 放大便携小尾巴机内 DSP 高频本底嘶声
+        # 严控硬件端 >8.5 kHz <= +3.6 dB、>12.2 kHz <= +2.2 dB，防止极高频金属硬刺、宽裙边齿音泄漏及小尾巴高频底噪放大
         mk_hf_hiss = f_fit >= 8500.0
+        mk_uhf_glare = f_fit >= 12200.0
         pen = (
-            max(0.0, float(np.max(m)) - 4.6) ** 2 * 4.0
-            + max(0.0, float(np.max(m[mk_hf_hiss])) - 4.4) ** 2 * 6.0
+            max(0.0, float(np.max(m)) - 4.4) ** 2 * 4.0
+            + max(0.0, float(np.max(m[mk_hf_hiss])) - 3.6) ** 2 * 8.0
+            + max(0.0, float(np.max(m[mk_uhf_glare])) - 2.2) ** 2 * 12.0
             + (off**2) * 8.0
         )
         return float(np.sqrt(np.mean(err**2))) + 0.15 * float(np.max(np.abs(err))) + pen

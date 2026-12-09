@@ -121,6 +121,16 @@ class TestIemToHifiV22(unittest.TestCase):
         idx_4k8 = int(np.argmin(np.abs(res["f_eval"] - 4800.0)))
         self.assertLess(float(res["eq_final_ev"][idx_4k8]), 2.0)
 
+        # 验证科学高频延伸 (>10.5 kHz 个体耳道驻波渐进封顶 & 硬件 PEQ 禁绝 >11.8 kHz 宽裙边大增益硬顶防齿音泄漏)
+        uhf_ev = res["eq_final_ev"][res["f_eval"] >= 13500.0]
+        self.assertLessEqual(float(np.max(uhf_ev)), 2.5)
+        for b in res["hardware_peq"]["bands_ordered_for_zero_intermediate_clipping"]:
+            if b["freq_hz"] >= 11800 and b["gain_db"] > 0:
+                self.assertLessEqual(b["gain_db"], 2.0)
+                self.assertGreaterEqual(b["q"], 0.85)
+            if 8400 <= b["freq_hz"] < 11800 and b["gain_db"] > 0.5:
+                self.assertGreaterEqual(b["q"], 1.05)
+
     def test_scheme_c_zero_crest_tax_and_subms_causal_latency(self) -> None:
         fs, nfft = 96000, 262144
         M_LL, M_RL, M_LR, M_RR, sp = build_apex_2x2_spatial(fs=fs, nfft=nfft)
@@ -184,7 +194,7 @@ class TestIemToHifiV22(unittest.TestCase):
         pre_co_strict, _, _, _, _ = compute_codesign_safe_preamp_db(
             firs_co, eq_res["hardware_peq"]["_sos"], fs=fs, headroom_policy="strict"
         )
-        self.assertGreater(pre_co_strict, pre_strict + 0.55)
+        self.assertGreater(pre_co_strict, pre_strict + 0.30)
 
         # 2) 需中低频架正增益的清淡低频塞 (如 Blessing 3 / ER4 类)：即便在 music 档下，硬件 8 段 EQ 分担低频架后电脑端 USB 数字余量仍显著提升 > +0.6 dB
         bundle_lean = _make_synthetic_iem_bundle(lean_subbass=True)

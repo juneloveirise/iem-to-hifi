@@ -650,11 +650,12 @@ def build_apex_2x2_spatial(
         use_dipole_halo: bool = True,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict[str, Any]]:
         Q_h = _make_kuhn_qhead(F, fs, q_db, hi_itd_ms=0.38, lf_extra_ms=0.20)
-        # 方案 C：彻底取消 245 Hz 侧场中低频凸包，仅保留极温和宽带侧向推开 + 4.1 kHz 去硬边与 9.1 kHz 开放平板空气宽度
+        # 方案 C + M/S 差分高频空气定位：彻底取消 245 Hz 侧场中低频凸包，并在 9.5–15.5 kHz 注入侧场差分静电空气与耳廓高频 ILD 定位梯度
+        # （配合 ρ=0.40 互补功率标量 c_mp，自动使正中主唱 Mid 高频温润零齿音，而将空气解析度与方位定位转移至双耳差分侧场！）
         s_env_db = (
             s_broad_db
             + _bell_db(4100.0, 0.58, deetch_4k1_db)
-            + _bell_db(9100.0, 0.80, planar_9k1_db)
+            + _bell_db(11200.0, 0.72, planar_9k1_db)
         ) * sub_gate * hi_gate
         G_s = min_phase_spec(s_env_db, F, nfft, us_att_db=0.0)
 
@@ -699,9 +700,9 @@ def build_apex_2x2_spatial(
         return M_LL, M_RL, M_LR, M_RR, sp
 
     climb_levels = [
-        ("L1_scheme_c_studio_0.55dB", 0.55, -0.16, 0.24, 0.72, -21.5),
-        ("L2_scheme_c_velvet_estat_0.68dB", 0.68, -0.22, 0.32, 0.84, -21.0),
-        ("L3_overpush_cliff_1.85dB", 1.85, -0.40, 0.70, 1.25, -19.5),
+        ("L1_scheme_c_studio_0.55dB", 0.55, -0.16, 0.52, 0.72, -21.5),
+        ("L2_scheme_c_velvet_estat_0.68dB", 0.68, -0.22, 0.78, 0.84, -21.0),
+        ("L3_overpush_cliff_1.85dB", 1.85, -0.40, 1.10, 1.25, -19.5),
     ]
     trace: list[dict[str, Any]] = []
     chosen = None
