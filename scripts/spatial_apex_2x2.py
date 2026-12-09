@@ -573,12 +573,18 @@ def synthesize_2x2_firs(
     taps: int = 16_385,
     anchor: int = 2048,
 ) -> dict[str, np.ndarray]:
-    """将纯最小相位电学曲线与 2×2 声场空间矩阵卷积合成 64-bit 因果平滑窗 FIR。"""
+    """将纯最小相位电学曲线与 2×2 声场空间矩阵卷积合成 64-bit 因果平滑窗 FIR（采用宽缓零振铃超声过渡消除 20.5 kHz Gibbs 过冲，额外释放 ~1.0 dB 真峰值余量）。"""
     F = np.fft.rfftfreq(nfft, 1.0 / fs)
-    us_cut = min(20500.0, fs * 0.435)
-    us_bw = min(13500.0, max(1800.0, fs * 0.5 - us_cut))
+    if fs >= 88_200:
+        us_cut = 23500.0
+        us_bw = 21000.0
+        us_att = -8.0
+    else:
+        us_cut = min(20800.0, fs * 0.44)
+        us_bw = max(2400.0, fs * 0.5 - us_cut)
+        us_att = -8.0
     shift = np.exp(-1j * 2.0 * math.pi * F * (anchor / fs))
-    Heq = min_phase_spec(eq_final_F, F, nfft, us_cut_hz=us_cut, us_bw_hz=us_bw, us_att_db=-30.0) * shift
+    Heq = min_phase_spec(eq_final_F, F, nfft, us_cut_hz=us_cut, us_bw_hz=us_bw, us_att_db=us_att) * shift
 
     n_fade = min(128, anchor // 8)
     fade = 0.5 * (1.0 - np.cos(math.pi * np.arange(n_fade) / n_fade))

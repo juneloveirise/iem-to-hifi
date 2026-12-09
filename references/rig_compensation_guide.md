@@ -1,9 +1,9 @@
-# Measurement Rig Guide, HuiHiFi & Hangout Support & Health Pre-Check (`v2.0.0`)
+# Measurement Rig Guide, HuiHiFi & Hangout Support & Health Pre-Check (`v2.1.0`)
 
 ## 1. Unified Occluded-IEM Impedance Alignment Across HuiHiFi & Hangout.Audio
-`iem=>hifi v2.0.0` natively supports all major IEM measurement ecosystems and maps every curve onto a unified **B&K 5128 (`ITU-T P.57 Type 4.3`)** eardrum reference frame using empirically calibrated **occluded-canal acoustic impedance transfer tables** bundled in `resources/targets/`:
+`iem=>hifi v2.1.0` natively supports all major IEM measurement ecosystems and maps every curve onto a unified **B&K 5128 (`ITU-T P.57 Type 4.3`)** eardrum reference frame using empirically calibrated **occluded-canal acoustic impedance transfer tables** bundled in `resources/targets/`:
 
-| Priority | Measurement Ecosystem & Rig | Typical Sources & Formats | `v2.0.0` Calibration & Coupler Protection |
+| Priority | Measurement Ecosystem & Rig | Typical Sources & Formats | `v2.1.0` Calibration & Coupler Protection |
 | :---: | :--- | :--- | :--- |
 | **1 (Native)** | **B&K 5128 (`Type 4.3`)** | **Hangout.Audio 5128** (`.txt` / `.csv` single or `L.txt + R.txt`), Earphones Archive, Fox Told Me So, Listener 5128 | Direct native alignment against `velvet_amber_estat_5128.csv`; highest fusion weight (`1.45` local / `1.25` online). |
 | **1 (Native)** | **HuiHiFi B&K 4128C / GRAS** | **HuiHiFi (`huihifi.com`)** evaluation `.json` (`RAW_FR`, auto L/R pairing, leak-curve exclusion) or `.txt` / `.csv` | Native `df_4128c_huihifi.csv` & occluded-IEM `delta_4128c_to_5128.csv` alignment (`< 0.4 dB` cross-rig precision) + `8.7 kHz` half-wave resonance protection (`1.45` local weight). |

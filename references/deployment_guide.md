@@ -1,8 +1,8 @@
-# Dual-Edition Multi-Platform Deployment Guide (`iem=>hifi v2.0.0`)
+# Dual-Edition Multi-Platform Deployment Guide (`iem=>hifi v2.1.0`)
 
 By default (`--edition both`), every `iem=>hifi run` simultaneously generates **two complete, 7-gate-verified deployment editions** under `outputs/<iem>/` (plus `README_CHOOSE_EDITION.md`) that deliver the **exact same finalized `velvet_amber_estat` eardrum sound** — let the user freely pick whichever fits their setup!
 
-> **Important Rule**: Never turn ON the hardware 8-band EQ while running **Edition A (`pure_software/`)** — otherwise the tonal EQ would be applied twice! Use Hardware EQ **OFF** with `pure_software/`, or Hardware EQ **ON (`Pre-gain = 0.0 dB`)** with `hw_8band_codesign/`.
+> **Important Rule**: Never turn ON the hardware 8-band EQ while running **Edition A (`pure_software/`)** — otherwise the tonal EQ would be applied twice! Use Hardware EQ **OFF** with `pure_software/`, or Hardware EQ **ON** with `hw_8band_codesign/`.
 
 ---
 
@@ -34,12 +34,12 @@ Copy `outputs/<iem>/pure_software/equalizer_apo/` into `C:\Program Files\Equaliz
 - **Why choose Edition B?**
   1. The hardware DSP carries the macro ultra-low-Q (`Q <= 1.80`) tonal EQ, while the PC software convolution carries the **exact algebraically decoupled residual + `2×2` Electrostatic Dipole Headstage** (`H_sw * H_hw ≡ 100.000% H_total`)!
   2. When you unplug your dongle from your computer and plug it into your **phone / tablet / Switch**, your IEM keeps its tuned 8-band Velvet-Amber tonal balance on the go!
-  3. **Dual-Stage Zero-Clipping Guarantee**: Negative-gain bands are ordered first (`Slot 1..`) so fixed-point DSPs never clip between biquad stages, and the paired software preamp simultaneously protects **both** the USB stream entering the dongle **and** the post-8-band-EQ DAC output at `Hardware Pre-gain = 0.0 dB`!
+  3. **True Two-Stage Headroom Saving & Zero-Clipping Guarantee**: Negative-gain bands are ordered first (`Slot 1..`) so fixed-point DSPs never clip between biquad stages. Because macro tonal EQ is offloaded to hardware, the PC software stage only needs a light spatial preamp (saving **`+1.5 to +4.0 dB` of PC/USB digital headroom** compared to `pure_software`!), while the printed hardware `Preamp` protects `0 dBFS` full-scale DAC output (`0.0 dB` is also clip-free on 32-bit float DSP dongles like MOONRIVER 3 水解3 when using hardware volume attenuation)!
 
 ### Step 1: Write the 8-Band Hardware PEQ Table
 Open `outputs/<iem>/hw_8band_codesign/hardware_peq/<iem>_8band_peq.txt` (or `.json`):
-- Enter `Filter 1` through `Filter 8` (`PK`) in exact slot order (`1 → 8`), set **Hardware `Pre-gain = 0.0 dB`**, and switch Hardware EQ **ON**.
-  *(Note: If using the dongle standalone on a phone without PC software preamp, use the `Preamp` value printed at the top of `<iem>_8band_peq.txt` if listening at `0 dBFS` full digital volume).*
+- Enter `Filter 1` through `Filter 8` (`PK`) in exact slot order (`1 → 8`), set **Hardware `Pre-gain`** to the printed `Preamp` value (or `0.0 dB` on 32-bit float DSP dongles like MOONRIVER 3 水解3 at normal attenuated listening volume), and switch Hardware EQ **ON**.
+  *(Note: For standalone smartphone use without PC software preamp, use the `portable_standalone_pre_gain_db` value noted in the header of `<iem>_8band_peq.txt`).*
 
 ### Step 2: Load the Paired Decoupled `2×2` Software Convolution
 - **macOS (`CamillaDSP`)**:

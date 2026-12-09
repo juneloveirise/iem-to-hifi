@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""iem=>hifi v2.0.0 自动 4K 深色主题全景复核图生成器（含耳塞健康度预检 + 纯软件版 & 8段硬件EQ协同版双轨对照）。"""
+"""iem=>hifi v2.1.0 自动 4K 深色主题全景复核图生成器（原教旨 HuiHiFi DF 无凸包靶 + 纯软件版 & 8段硬件EQ协同省余量版双轨对照）。"""
 from __future__ import annotations
 
 from pathlib import Path
@@ -23,7 +23,7 @@ def render_4k_showcase(
     F: np.ndarray,
     gate_res_codesign: dict[str, Any] | None = None,
 ) -> Path:
-    """绘制 v2.0.0 4K 深色主题全景复核图：直观展示多台架频响、健康度预检、激光锁芯、偶极空气光晕及纯软件/8段协同双轨曲线。"""
+    """绘制 v2.1.0 4K 深色主题全景复核图：直观展示多台架频响、原教旨无凸包靶、激光锁芯、偶极空气光晕及双版本真实余量节省。"""
     plt.rcParams["font.sans-serif"] = ["PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", "DejaVu Sans"]
     plt.rcParams["axes.unicode_minus"] = False
 
@@ -45,16 +45,16 @@ def render_4k_showcase(
     h_grade = health.get("health_grade", "HEALTHY")
     post_rmse = eq_res.get("post_eq_target_convergence_rmse_db", 0.0)
 
-    # ===== 面板 1：HuiHiFi/Hangout 原始曲线 × 定稿琥珀静电靶 × 收敛后响应 =====
+    # ===== 面板 1：HuiHiFi/Hangout 原始曲线 × 原教旨无凸包琥珀静电靶 × 收敛后响应 =====
     ax1 = axes[0, 0]
-    ax1.semilogx(f_ev, tgt, color="#9fb1c7", linestyle=":", linewidth=1.9, label=f"v2.0 定稿参考靶 ({style} · 5128 统一坐标)")
+    ax1.semilogx(f_ev, tgt, color="#9fb1c7", linestyle=":", linewidth=2.0, label=f"v2.1 原教旨 HuiHiFi DF 无凸包参考靶 ({style} · 5128 统一坐标)")
     ax1.semilogx(f_ev, fr_raw, color="#ffca3a", linestyle="--", linewidth=1.9, label=f"{iem_name} 跨台架融合原始 FR ({len(bundle['curves'])}源)")
     ax1.semilogx(f_ev, fr_post, color="#00d4ff", linewidth=2.6, label=f"调校后耳膜响应 (宏观靶向 RMSE {post_rmse:.2f} dB · 纯软件≡8段协同)")
     ax1.set_xlim(22, 18500)
     ax1.set_xlabel("Frequency (Hz)", color="#e6edf5", fontsize=10)
     ax1.set_ylabel("SPL rel. 500 Hz (dB)", color="#e6edf5", fontsize=10)
-    ax1.set_title(f"① 实测 FR × 定稿『静电头戴琥珀弥散版』靶向响应 [健康度: {h_grade}]", color="#ffffff", fontsize=11.2, fontweight="bold", pad=9)
-    ax1.legend(loc="lower left", fontsize=8.2, facecolor="#10141c", edgecolor="#30394a", labelcolor="#e6edf5")
+    ax1.set_title(f"① 实测 FR × 原教旨 HuiHiFi DF『静电头戴琥珀弥散版』响应 [健康度: {h_grade}]", color="#ffffff", fontsize=11.1, fontweight="bold", pad=9)
+    ax1.legend(loc="lower left", fontsize=8.1, facecolor="#10141c", edgecolor="#30394a", labelcolor="#e6edf5")
 
     # ===== 面板 2：全 13 个 1/3-Oct 临界频带写盘 FIR 真实居中 =====
     ax2 = axes[0, 1]
@@ -80,7 +80,7 @@ def render_4k_showcase(
     ax2.set_ylabel("Written FIR Center ILD (L - R, dB)", color="#e6edf5", fontsize=10)
     ax2.set_title(
         f"② 13 段 1/3-Oct + 逐音符 1/24-Oct 激光锁芯（250–16k max {gate_res['written_fir_max_250_16k_ild_db']:.3f} dB）",
-        color="#ffffff", fontsize=11.2, fontweight="bold", pad=9,
+        color="#ffffff", fontsize=11.1, fontweight="bold", pad=9,
     )
     ax2.legend(loc="upper right", fontsize=8.2, facecolor="#10141c", edgecolor="#30394a", labelcolor="#e6edf5")
 
@@ -117,7 +117,7 @@ def render_4k_showcase(
         color="#ffffff", fontsize=11.1, fontweight="bold", pad=9,
     )
 
-    # ===== 面板 4：纯软件完整曲线 vs 8 段硬件 PEQ + 软件协同解耦残差 × 双版本七门禁总账 =====
+    # ===== 面板 4：纯软件完整曲线 vs 8 段硬件 PEQ + 软件协同解耦残差 × 真省余量双签总账 =====
     ax4 = axes[1, 1]
     fp = np.geomspace(22.0, min(18500.0, float(F[-1]) * 0.44), 600)
     eq_p = np.interp(fp, F, eq_res["eq_final_F"])
@@ -129,10 +129,10 @@ def render_4k_showcase(
         fp, hw_p, color="#2ec4b6", linestyle="-.", linewidth=1.8,
         label=f"方案 B · {eq_res['hardware_peq']['n_bands']} 段超低 Q 硬件 PEQ (RMSE {eq_res['hardware_peq']['standalone_rmse_db']:.3f} dB)",
     )
-    ax4.semilogx(fp, co_p, color="#ff9f1c", linestyle="--", linewidth=1.6, label="方案 B · 协同版软件残差 EQ (H_sw + H_hw ≡ 100% 方案 A)")
+    ax4.semilogx(fp, co_p, color="#ff9f1c", linestyle="--", linewidth=1.6, label="方案 B · 协同版软件平坦残差 EQ (释放电脑 USB 数字余量)")
     ax4.set_xlim(22, 18500)
     y_lo = min(-5.0, float(np.min(eq_p)) - 1.4, float(np.min(co_p)) - 1.0)
-    y_hi = max(5.8, float(np.max(eq_p)) + 3.2)
+    y_hi = max(5.8, float(np.max(eq_p)) + 3.4)
     ax4.set_ylim(y_lo, y_hi)
     ax4.set_xlabel("Frequency (Hz)", color="#e6edf5", fontsize=10)
     ax4.set_ylabel("Electrical EQ Gain (dB)", color="#e6edf5", fontsize=10)
@@ -144,26 +144,33 @@ def render_4k_showcase(
     g_ok = "BOTH EDITIONS ALL 7 GATES PASS" if (pure_ok and co_ok) else "CHECK FAILED GATES"
     e02 = gate_res.get("written_fir_e02_direct_pct", 0.0)
     s24 = gate_res.get("written_fir_130_3k6_per_note_1_24oct_max_db", 0.0)
-    co_pre_txt = (
-        f" | 8-Band Co-Design Preamp {gate_res_codesign['preamp_db']:+.2f}dB (8xTP {gate_res_codesign['worst_adversarial_8x_dbtp']:+.2f}dBTP)"
-        if gate_res_codesign else ""
-    )
+    if gate_res_codesign:
+        sw_pre_co = gate_res_codesign.get("software_stage_preamp_db", gate_res_codesign["preamp_db"])
+        hw_pre_co = gate_res_codesign.get("hardware_stage_pre_gain_db", 0.0)
+        sw_save = round(sw_pre_co - gate_res["preamp_db"], 2)
+        co_line = (
+            f"• 8-Band Co-Design: PC SW Preamp {sw_pre_co:+.2f}dB (saves {sw_save:+.2f}dB USB headroom! SW 8xTP {gate_res_codesign.get('software_stage_8x_dbtp', -1.6):+.2f}dBTP) "
+            f"+ HW Pre {hw_pre_co:+.2f}dB -> DAC 8xTP {gate_res_codesign['worst_adversarial_8x_dbtp']:+.2f}dBTP\n"
+        )
+    else:
+        co_line = ""
     box = (
-        f"iem=>hifi v2.0.0 Dual-Edition 7-Gate Signoff [{g_ok}]:\n"
-        f"• Pure-SW Edition : Preamp {gate_res['preamp_db']:+.2f}dB (Margin +{gate_res['worst_case_margin_db']:.2f}dB, 8xTP {gate_res['worst_adversarial_8x_dbtp']:+.2f}dBTP){co_pre_txt}\n"
+        f"iem=>hifi v2.1.0 Dual-Edition Tight-Headroom 7-Gate Signoff [{g_ok}]:\n"
+        f"• Pure-SW Edition : Preamp {gate_res['preamp_db']:+.2f}dB (Margin +{gate_res['worst_case_margin_db']:.2f}dB, 8xTP {gate_res['worst_adversarial_8x_dbtp']:+.2f}dBTP < -1.50dBTP)\n"
+        f"{co_line}"
         f"• Electrostatic   : CSD T30 {tm['csd_t30_hf_us']:.1f}us | E(0.2ms) {e02:.2f}% | Dipole Halo [2.25,9ms] {halo_db:.1f}dB (10-25ms {sp_res.get('estat_late_10_25ms_floor_db', -55):.1f}dB)\n"
         f"• Zero-Shift Lock : Per-Note 1/24 {s24:.4f}dB | AzStd {sp_res['azimuth_13pan_ild_std_db']:.3f}dB | HiSMR {he['smr_treble_8k_16k2_mean_db']:.2f}dB | Sib {he['true_sibilance_p95_db']:+.2f}dB"
     )
     ax4.text(
-        0.02, 0.97, box, transform=ax4.transAxes, va="top", ha="left", fontsize=7.3, color="#e6edf5",
-        bbox=dict(boxstyle="round,pad=0.4", facecolor="#10141c", edgecolor="#30394a", alpha=0.94),
+        0.02, 0.97, box, transform=ax4.transAxes, va="top", ha="left", fontsize=7.1, color="#e6edf5",
+        bbox=dict(boxstyle="round,pad=0.38", facecolor="#10141c", edgecolor="#30394a", alpha=0.94),
     )
-    ax4.set_title("④ 纯软件直通版 vs 8 段硬件 EQ 协同解耦版 × 七道硬门禁双签审计", color="#ffffff", fontsize=11.2, fontweight="bold", pad=9)
+    ax4.set_title("④ 纯软件直通版 vs 8 段硬件 EQ 协同省余量版 × 七道硬门禁双签审计", color="#ffffff", fontsize=11.1, fontweight="bold", pad=9)
     ax4.legend(loc="lower right", fontsize=7.8, facecolor="#10141c", edgecolor="#30394a", labelcolor="#e6edf5")
 
     fig.suptitle(
-        f"iem=>hifi v2.0.0 · {iem_name} ({style}) Velvet-Amber Electrostatic Over-Ear Reference · Dual-Edition 4K Showcase",
-        color="#ffffff", fontsize=14.0, fontweight="bold", y=0.985,
+        f"iem=>hifi v2.1.0 · {iem_name} ({style}) Fundamentalist HuiHiFi DF × Velvet-Amber Electrostatic Over-Ear · 4K Showcase",
+        color="#ffffff", fontsize=13.8, fontweight="bold", y=0.985,
     )
     plt.tight_layout(rect=[0, 0, 1, 0.96])
     out_png.parent.mkdir(parents=True, exist_ok=True)

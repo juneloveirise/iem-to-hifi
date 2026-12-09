@@ -1,22 +1,24 @@
 ---
 name: iem-to-hifi
 description: >-
-  iem=>hifi v2.0.0: End-to-end acoustic engineering methodology and zero-friction
+  iem=>hifi v2.1.0: End-to-end acoustic engineering methodology and zero-friction
   live deployment skill for ANY healthy In-Ear Monitor (IEM) plugged into a
   MacBook, Windows PC, or USB DAC. Supports HuiHiFi (B&K 4128C / GRAS .json/.txt),
   Hangout.Audio (B&K 5128 / IEC 711 .txt/.csv & index), and 125+ Squiglink rigs;
   runs 5-dimensional IEM acoustic health pre-checks, tunes any healthy IEM to the
-  finalized Velvet-Amber Electrostatic Over-Ear Reference (R392: Hui-DF 55% punchy
-  bass, 485 Hz golden amber warmth, zero-compression de-etched planar air,
-  MirrorLock 0.000 dB per-note center lock + 2.25-9.0 ms fast-decay electrostatic
-  mesh dipole air halo), verifies all 7 deterministic gates, and simultaneously
-  outputs BOTH a Pure-Software Edition (no hardware EQ needed) and an 8-Band
-  Hardware PEQ Co-Design Edition for user choice.
+  Fundamentalist HuiHiFi DF x Velvet-Amber Electrostatic Over-Ear Reference
+  (monotonic Hui-DF 55% bass with zero lower-mid hump, golden amber warmth,
+  zero-compression de-etched planar air, MirrorLock 0.000 dB per-note center lock
+  + 2.25-9.0 ms fast-decay electrostatic mesh dipole air halo), solves tight 8x
+  true-peak safe headroom (+6-7.5 dB recovered loudness + true PC USB headroom
+  saving in 8-band hardware co-design), verifies all 7 deterministic gates, and
+  simultaneously outputs BOTH a Pure-Software Edition and an 8-Band Hardware PEQ
+  Co-Design Edition for user choice.
 ---
 
-# `iem=>hifi v2.0.0` — Velvet-Amber Electrostatic Over-Ear Reference & Dual-Edition Skill
+# `iem=>hifi v2.1.0` — Fundamentalist HuiHiFi DF × Velvet-Amber Electrostatic Over-Ear Reference & Tight-Headroom Dual-Edition Skill
 
-**This skill tunes ANY reasonably healthy commercial IEM (using HuiHiFi, Hangout.Audio, or Squiglink measurements) to the finalized `v2.0.0` *Velvet-Amber Electrostatic Over-Ear Reference* (`R392`) sound — and simultaneously generates BOTH a Pure-Software Standalone Edition (`pure_software/`) and an 8-Band Hardware EQ Co-Design Edition (`hw_8band_codesign/`) so the user can freely choose.**
+**This skill tunes ANY reasonably healthy commercial IEM (using HuiHiFi, Hangout.Audio, or Squiglink measurements) to the `v2.1.0` *Fundamentalist HuiHiFi DF × Velvet-Amber Electrostatic Over-Ear Reference* sound — and simultaneously generates BOTH a Pure-Software Standalone Edition (`pure_software/`) and a True Headroom-Saving 8-Band Hardware EQ Co-Design Edition (`hw_8band_codesign/`) so the user can freely choose.**
 
 ## Non-Negotiable Principles
 
@@ -29,12 +31,12 @@ description: >-
 3. **Always Provide Both Editions (`--edition both`, Default) & Clear Every Deployment Obstacle:**
    - Probe the host audio stack first (`probe`). Detect missing components (`camilladsp`, `BlackHole 16ch`, `SwitchAudioSource` on macOS; `EqualizerAPO` on Windows), provide one-click install commands, and match host sample rate (`--samplerate auto`).
    - Always generate **both** editions (`--edition both`) and clearly explain the choice to the user (reminding them **never to enable hardware EQ while running `pure_software/`**):
-     - **Edition A — 纯软件直通版 (`pure_software/`)**: 100% tonal + `2×2` spatial baked into 4 64-bit FIRs; requires **zero hardware EQ** (Hardware EQ OFF).
-     - **Edition B — 带 8 段硬件 EQ 协同版 (`hw_8band_codesign/`)**: 8-band ultra-low-Q (`Q <= 1.80`, negative gains first, `Pre-gain = 0.0 dB`) RBJ hardware PEQ for MOONRIVER 3 水解3 / FreeDSP / Qudelix-5K / FiiO + algebraically decoupled `2×2` software spatial FIRs (`H_sw * H_hw ≡ 100.000% H_total`, dual-stage preamp protecting both USB input and post-HW DAC output, plus portable EQ retained when unplugged to a phone!).
+     - **Edition A — 纯软件直通版 (`pure_software/`)**: 100% Fundamentalist HuiHiFi DF tonal + `2×2` spatial baked into 4 64-bit FIRs with tight `8×` true-peak preamp (`+6 to +7.5 dB` recovered loudness vs naive `L1` bounds) + transparent `-1.0 dBFS` safety limiter; requires **zero hardware EQ** (Hardware EQ OFF).
+     - **Edition B — 带 8 段硬件 EQ 协同省余量版 (`hw_8band_codesign/`)**: Zero-drift 8-band ultra-low-Q (`Q <= 1.80`, negative gains first) RBJ hardware PEQ for MOONRIVER 3 水解3 / FreeDSP / Qudelix-5K / FiiO + algebraically decoupled flat-residual `2×2` software spatial FIRs (`H_sw * H_hw ≡ 100.000% H_total`, genuinely freeing `+1.0 to +3.5 dB` of PC USB digital headroom while keeping portable EQ when unplugged to a phone!).
    - **Never silently change system volume.** Always report the safe preamp attenuation and provide the gain-matched **Dry Bypass** YAML for instant A/B comparison.
-4. **Zero-Compression Anti-Blur Physics + MirrorLock Dipole Halo + Dual 7-Gate Signoff (`v2.0.0`):**
-   - Permanently ban series all-pass filters on direct `1.0`, ban asymmetric low-mid reflections on center Mono `M`, and ban cutting `8–15 kHz` air energy on top of a velvet stage (which collapses musical Crest Factor and causes a compressed/veiled feel!).
-   - Use **`velvet_amber_estat` + `velvet_amber_headstage`**: Hui-DF 55% punchy tactile bass, `-0.38 dB @ 220 Hz` de-mud, `+0.52 dB @ 485 Hz` tube-electrostatic golden amber warmth, equal-energy transfer from `3.95 kHz` hard glare into `9.0–12.6 kHz` effortless planar electrostatic air, **`M_LL + M_RL ≡ M_LR + M_RR ≡ M_unit` (`0.0000 dB` per-note `1/24-Oct` center lock)**, and **`[2.25, 9.0] ms` (`tau = 2.15 ms`) Gerchberg-Saxton antipodal dipole electrostatic mesh air halo** (`0.000 dB` binaural power ripple, zero late blur).
+4. **Fundamentalist Monotonic HuiHiFi DF + Zero-Compression Anti-Blur Physics + MirrorLock Dipole Halo (`v2.1.0`):**
+   - Permanently ban series all-pass filters on direct `1.0`, ban asymmetric low-mid reflections on center Mono `M`, ban `220–380 Hz` room-reflection lower-mid humps, and ban cutting `8–15 kHz` air energy on top of a velvet stage (which collapses musical Crest Factor and causes a compressed/veiled feel!).
+   - Use **`velvet_amber_estat` + `velvet_amber_headstage`**: strictly monotonic Hui-DF 55% (`98 Hz, Q=0.7071`) tactile bass smoothly joining pure Fundamentalist HuiHiFi / 5128 DF midrange (zero `145 Hz` dip, zero `300 Hz` hump, zero crossover ripple), subtle `485 Hz` golden amber warmth, equal-energy transfer from `3.2–4.0 kHz` glare into `8.5–15 kHz` effortless planar electrostatic air, **`M_LL + M_RL ≡ M_LR + M_RR ≡ M_unit` (`0.0000 dB` per-note `1/24-Oct` center lock)**, and **`[2.25, 9.0] ms` (`tau = 2.15 ms`) Gerchberg-Saxton antipodal dipole electrostatic mesh air halo** (`0.000 dB` binaural power ripple, zero late blur).
    - **Both** editions MUST pass all 7 deterministic gates (`verification_7gates_pure_software.all_7_gates_passed == true` and `verification_7gates_hw_codesign_cascade.all_7_gates_passed == true`) before deployment.
 
 ---
@@ -93,8 +95,8 @@ Point the user to `outputs/<iem_slug>/README_CHOOSE_EDITION.md` and deploy which
   python3 scripts/iem_to_hifi.py deploy switch \
     --target ./outputs/<iem_slug>/pure_software/camilladsp/profile_<iem_slug>_pure_software_dry_bypass_<rate>k.yml
   ```
-- **Option B — 带 8 段硬件 EQ 协同版 (`hw_8band_codesign/`, Hardware 8-Band PEQ ON @ `Pre-gain = 0.0 dB`):**
-  1. Show `outputs/<iem_slug>/hw_8band_codesign/hardware_peq/<iem_slug>_8band_peq.txt` (`Slot 1 → 8`, negative gains first, `Pre-gain = 0.0 dB`).
+- **Option B — 带 8 段硬件 EQ 协同省余量版 (`hw_8band_codesign/`, Hardware 8-Band PEQ ON):**
+  1. Show `outputs/<iem_slug>/hw_8band_codesign/hardware_peq/<iem_slug>_8band_peq.txt` (`Slot 1 → 8`, negative gains first; use printed `Preamp` for `0 dBFS` full-scale DAC protection, or `0.0 dB` on 32-bit float DSP dongles like MOONRIVER 3 水解3 with post-DSP hardware volume attenuation).
   2. Once written to the user's DAC/dongle (MOONRIVER 3 水解3 / FreeDSP / Qudelix-5K / FiiO), load the decoupled software `2×2` core:
      ```bash
      python3 scripts/iem_to_hifi.py deploy start \
@@ -114,6 +116,6 @@ Point the user to `outputs/<iem_slug>/README_CHOOSE_EDITION.md` and deploy which
 | **"Center vocals tilt slightly Left/Right"** | Physical IEM L/R unit mismatch or ear-tip seal asymmetry (MirrorLock DSP itself is `0.0000 dB` per-note identical) | Switch to Dry Bypass (`deploy switch`) to verify physical tip seal, or pass `--local-fr L.txt --local-fr R.txt` to inspect `measured_lr_mismatch_rmse_db`. |
 
 ## Reference Documentation
-- Acoustic philosophy & `v2.0.0` Velvet-Amber breakthroughs: [acoustic_philosophy.md](./references/acoustic_philosophy.md)
+- Acoustic philosophy & `v2.1.0` Fundamentalist HuiHiFi DF & Tight-Headroom breakthroughs: [acoustic_philosophy.md](./references/acoustic_philosophy.md)
 - HuiHiFi / Hangout rig calibration & IEM health pre-check: [rig_compensation_guide.md](./references/rig_compensation_guide.md)
 - Dual-Edition (`pure_software` vs `hw_8band_codesign`) deployment guide: [deployment_guide.md](./references/deployment_guide.md)

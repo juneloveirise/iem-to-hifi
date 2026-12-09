@@ -329,6 +329,7 @@ def diagnose_iem_profile(
 
     sub = band_mean(30.0, 75.0)
     mud = band_mean(120.0, 220.0)
+    chest = band_mean(220.0, 380.0)
     amber = band_mean(300.0, 650.0)
     vocal = band_mean(1300.0, 2400.0)
     pinna = band_mean(2500.0, 4800.0)
@@ -359,7 +360,7 @@ def diagnose_iem_profile(
         "deviation_vs_target_db": {
             "sub_30_75hz": sub,
             "mud_120_185hz": mud,
-            "chest_220_380hz": amber,
+            "chest_220_380hz": chest,
             "amber_300_650hz": amber,
             "vocal_1k3_2k4": vocal,
             "pinna_2k5_4k8": pinna,
@@ -555,10 +556,12 @@ def optimize_native_sovereign_eq(
     post_macro_diff = _smooth_log_gaussian(f_eval, (fr_fused + eq_final_ev) - target_5128, 0.30)
     post_target_rmse_db = round(float(np.sqrt(np.mean(post_macro_diff[(f_eval >= 35.0) & (f_eval <= 15000.0)] ** 2))), 3)
 
-    # 5. Stage 3：拟合通用超低 Q 硬件 PEQ（默认 8 段，Pre-gain = 0.0 dB，负增益前置零中间级削波）并计算精确协同解耦软件曲线！
+    # 5. Stage 3：拟合通用超低 Q 硬件 PEQ（默认 8 段，负增益前置零中间级削波）并计算精确协同解耦软件曲线！
     hw_peq = fit_ultralowq_hardware_peq(eq_final_F, F, fs=fs, n_bands=hw_bands, seed=seed)
-    # 代数级精确解耦：Software Co-Design + Hardware 8-Band PEQ === Pure Software Full EQ！
-    eq_hw_codesign_F = eq_final_F - hw_peq["_mag_full_exact"]
+    # 代数级精确解耦：在可听带 (<=17.2 kHz) Software Co-Design + Hardware 8-Band PEQ === Pure Software Full EQ；
+    # 在 >17.2 kHz 接近 Nyquist 处平滑归零软件残差，消除硬件双二阶在 Nyquist 处自然归零引起的超声反向翘尾吃余量！
+    u_taper = 1.0 - quintic_step((F - min(17200.0, fs * 0.37)) / max(2200.0, fs * 0.07))
+    eq_hw_codesign_F = (eq_final_F - hw_peq["_mag_full_exact"]) * u_taper
     tm_codesign = evaluate_eq_transients(eq_hw_codesign_F, F, fs, nfft)
 
     return {
@@ -625,9 +628,10 @@ def fit_ultralowq_hardware_peq(
         sos = np.vstack([rbj_pk_sos(math.exp(p[3 * k]), p[3 * k + 1], p[3 * k + 2], fs) for k in range(n_bands)])
         _, h = freqz_sos(sos, worN=f_fit, fs=fs)
         m = db_amp(h)
+        # 严格零直流漂移拟合 (m 直接对齐 t_eq，500 Hz 强锚定 0.00 dB)，确保软件残差紧贴 0.00 dB 轴不浪费一分余量！
         off = float(np.interp(500.0, f_fit, m))
-        err = (m - off) - t_eq
-        pen = max(0.0, float(np.max(m)) - 5.2) ** 2 * 3.0 + max(0.0, abs(off) - 0.5) ** 2 * 2.5
+        err = m - t_eq
+        pen = max(0.0, float(np.max(m)) - 5.2) ** 2 * 3.0 + (off**2) * 8.0
         return float(np.sqrt(np.mean(err**2))) + 0.15 * float(np.max(np.abs(err))) + pen
 
     res = differential_evolution(hw_obj, b_flat, seed=seed, maxiter=110, popsize=8, tol=1e-4, polish=True)
@@ -647,9 +651,8 @@ def fit_ultralowq_hardware_peq(
     sos_fin = np.vstack([rbj_pk_sos(b["freq_hz"], b["q"], b["gain_db"], fs) for b in bands])
     _, h_fit = freqz_sos(sos_fin, worN=f_fit, fs=fs)
     m_fit = db_amp(h_fit)
-    off500 = float(np.interp(500.0, f_fit, m_fit))
-    rmse = float(np.sqrt(np.mean(((m_fit - off500) - t_eq) ** 2)))
-    maxe = float(np.max(np.abs((m_fit - off500) - t_eq)))
+    rmse = float(np.sqrt(np.mean((m_fit - t_eq) ** 2)))
+    maxe = float(np.max(np.abs(m_fit - t_eq)))
 
     _, H_full = freqz_sos(sos_fin, worN=F, fs=fs)
     mag_exact = db_amp(H_full)

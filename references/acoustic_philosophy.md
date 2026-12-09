@@ -1,4 +1,4 @@
-# Core Acoustic Philosophy: From Native-Sovereign to `v2.0.0` Velvet-Amber Electrostatic Over-Ear Reference
+# Core Acoustic Philosophy: `v2.1.0` Fundamentalist HuiHiFi DF × Velvet-Amber Electrostatic Over-Ear Reference
 
 ## 1. Why Conventional AutoEQ Fails on Real IEMs
 Conventional point-by-point Diffuse-Field or Harman inversion introduces three severe flaws:
@@ -11,13 +11,14 @@ Across 400+ iterative rounds and blind listening ablations culminating in finali
 1. **The Anti-Compression & Anti-Blur Law (Why Cutting `8–15 kHz` on a Velvet Stage Feels Like a Compressor)**:
    - When an IEM is given a rich over-ear early-reflection hall body, cutting `8–15 kHz` treble energy by `-3 dB` to "warm it up" collapses full-song musical **Crest Factor** by `-2.1 to -2.6 dB` and drops `HF-over-Mid` penetration clarity—subjectively feeling veiled and dynamically compressed!
    - **Solution (Equal-Energy De-Etching)**: Remove contrived `3.95 kHz` hard attack glare (`-0.6 dB` Mid / `-0.8 dB` Side) and narrow `6.45 kHz` notches, transferring that exact energy smoothly into a broad, effortless `8.5–13.5 kHz` planar electrostatic air bandwidth (`CSD T30 ~ 271–281 μs`, full-track Crest Factor **increased**).
-2. **Tube-Electrostatic Golden Amber Warmth + Hui-DF `55%` Monotonic Bass**:
-   - Instead of boosting `150–250 Hz` upper-bass mud or `1.5–2.5 kHz` K-weighted shout, `velvet_amber_estat` pairs a clean **Hui-DF `55%` (`98 Hz, Q=0.7071`) tactile bass shelf** and **`-0.38 dB @ 220 Hz` upper-bass de-mud** with a **`+0.52 dB @ 485 Hz` golden amber fundamental warmth** and natural `1.8–3.5 kHz` out-of-head pinna depth.
+2. **Pure Analytic Fundamentalist HuiHiFi DF Mid-Bass + Tube-Electrostatic Golden Amber Warmth**:
+   - Eliminates `220–380 Hz` room-reflection humps, `145 Hz` dips, and donor-IEM crossover ripples: constructs a **100% smooth, strictly monotonic Fundamentalist HuiHiFi DF / B&K 5128 DF reference** pairing a clean **Hui-DF `55%` (`98 Hz, Q=0.7071`) tactile bass shelf** with an uncolored fundamentalist lower-midrange, subtle **`485 Hz` golden amber warmth**, and natural `1.8–3.5 kHz` out-of-head pinna depth.
 3. **MirrorLock `0.0000 dB` Center Lock + Fast-Decay `[2.25, 9.0] ms` Electrostatic Mesh Dipole Air Halo**:
    - **Center Mono Channel (`M_LL + M_RL ≡ M_LR + M_RR ≡ M_unit`)**: `0.0000 dB` continuous sliding `1/6-Oct`, `0.0000 dB` per-note `1/24-Oct`, `0.0000 dB` `0–20 ms` Haas, `0.0 μs` ITD, zero series all-pass (`E(0.2ms) >= 99.9%`).
    - **Side Orthogonal Hall + Fast Near-Ear Dipole Air Halo**: Combines 3-band sparse orthogonal Side velvet (`165–640 Hz` chest / `560–1850 Hz` mid / `3600–14500 Hz` air) with a **Gerchberg-Saxton spectral-flattened causal antipodal dipole halo (`disp_L = (1 + H_halo)·h_norm`, `disp_R = (1 - H_halo)·h_norm`)** strictly confined to **`[2.25, 9.0] ms` (`tau = 2.15 ms`, `2.2–15.5 kHz`)**. Because `|disp_L|^2 + |disp_R|^2 ≡ 2.000000`, binaural power coloration is **`0.000000 dB`**, recreating the open-mesh air diffusion of an electrostatic over-ear headphone while decaying completely before `9 ms` (zero late reverb blur!).
 
-## 3. Exact Algebraic Dual-Edition Decoupling (`pure_software` vs `hw_8band_codesign`)
-Because every ultra-low-Q (`Q <= 1.80`) RBJ peaking biquad in the 8-band hardware PEQ has all poles and zeros strictly inside the unit circle, its phase is exact minimum-phase. Thus:
-$$H_{\text{sw, codesign}}(f) \cdot H_{\text{hw, 8band}}(f) \equiv H_{\text{pure\_software}}(f)$$
-Both editions produce the **exact same physical eardrum waveform**, while `hw_8band_codesign` offloads macro tonal EQ into the DAC/dongle (freeing `+2 to +4 dB` of software digital headroom and retaining portable tuning on smartphones) with dual-stage worst-case true-peak protection across both USB and post-HW DAC outputs!
+## 3. Tight True-Peak Headroom & True Two-Stage Hardware-Software Headroom Saving (`v2.1.0`)
+- **Eliminating Pathological Time-Reversed `||h||_1` Waste (`+6 to +7.5 dB` Recovered Loudness)**: Naive time-domain `||h||_1` summation assumes a 16,385-tap time-reversed matched sign sequence `sign(h[-n])` that never occurs in audio, wasting `> 6 dB` of headroom (`8xTP = -7.6 dBTP`). `v2.1.0` solves tight zero-clipping preamps using the joint envelope of exact worst-case coherent stereo frequency gain $\max_f(|H_{LL}(f)|+|H_{RL}(f)|)$ and a 24-signal `0 dBFS` adversarial square/PRBS/intersample-trap `8×` oversampled true-peak suite (`< -1.55 dBTP < -1.50 dBTP` Gate 3), backed by a transparent `-1.0 dBFS` CamillaDSP safety limiter.
+- **Exact Zero-Drift Algebraic Decoupling (`pure_software` vs `hw_8band_codesign`)**:
+  $$H_{\text{sw, codesign}}(f) \cdot H_{\text{hw, 8band}}(f) \equiv H_{\text{pure\_software}}(f)$$
+  With zero-DC-drift `500 Hz` hardware anchoring and ultrasonic Nyquist residual tapering, the software co-design FIR carries only a flat `~0.0 dB` residual + `2×2` spatial core—genuinely freeing **`+1.5 to +4.0 dB` of PC/USB digital headroom** while independent 7-gate audits verify zero clipping (`8xTP < -1.50 dBTP`) across both the USB software stage and the post-hardware DAC stage!

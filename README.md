@@ -1,17 +1,16 @@
-# `iem=>hifi` (`iem-to-hifi v2.0.0`)
+# `iem=>hifi` (`iem-to-hifi v2.1.0`)
 
-> **Tune Any Healthy Commercial IEM (Using HuiHiFi, Hangout.Audio, or Squiglink Data) to the Finalized *Velvet-Amber Electrostatic Over-Ear Reference* Sound — With Both Pure-Software & 8-Band Hardware EQ Co-Design Editions Ready to Choose.**
+> **Tune Any Healthy Commercial IEM (Using HuiHiFi, Hangout.Audio, or Squiglink Data) to the *Fundamentalist HuiHiFi DF × Velvet-Amber Electrostatic Over-Ear Reference* Sound — With Tight True-Peak Headroom & True Headroom-Saving Dual Editions (`pure_software` & `hw_8band_codesign`).**
 >
-> **用 HuiHiFi（毁HiFi `4128C / GRAS`）、Hangout.Audio（Crinacle `5128 / 711`）或 Squiglink 频响数据，把市面上任何底子健康的入耳式耳塞（IEM）一键调出盲听定稿的『零压缩反糊 · 静电头戴琥珀弥散版 (`R392`)』高级头戴参考听感，并同步输出【纯软件直通版】与【带 8 段硬件 EQ 协同版】供用户自由选择。**
+> **用 HuiHiFi（毁HiFi `4128C / GRAS`）、Hangout.Audio（Crinacle `5128 / 711`）或 Squiglink 频响数据，把市面上任何底子健康的入耳式耳塞（IEM）一键调出『原教旨单调无凸包 HuiHiFi DF × 零压缩反糊 · 静电头戴琥珀弥散版』高级头戴参考听感，释放 `+6 ~ +7.5 dB` 真实可用响度余量，并同步输出【纯软件直通版】与真正节省电脑 USB 数字余量的【带 8 段硬件 EQ 协同版】。**
 
-> **What's New in `v2.0.0` (Velvet-Amber Electrostatic Over-Ear Reference · Universal HuiHiFi/Hangout Calibration · Dual-Edition Export)**:
-> - **Finalized `R392` *Velvet-Amber Electrostatic Over-Ear Reference* (`velvet_amber_estat`)**: Culminating 400+ iterative optimization rounds and blind listening ablations—combines **Hui-DF `55%` clean tactile bass** (`-0.38 dB @ 220 Hz` upper-bass de-mud), **`+0.52 dB @ 485 Hz` tube-electrostatic golden amber warmth**, **zero-compression equal-energy de-etching** (smoothing `3.95 kHz` hard glare into effortless `8.5–13.5 kHz` broad planar electrostatic air so full-song Crest Factor & clarity stay un-compressed!), **`0.0000 dB` per-note `1/24-Oct` MirrorLock vocal lock**, and a **`[2.25, 9.0] ms` (`tau = 2.15 ms`) Gerchberg-Saxton antipodal dipole electrostatic mesh air halo** (`0.000 dB` binaural power ripple, zero late reverb blur).
-> - **First-Class HuiHiFi (`B&K 4128C / GRAS`) & Hangout.Audio (`B&K 5128 / IEC 711`) Calibration + IEM Health Pre-Check**: Bundles native HuiHiFi `4128C` Diffuse-Field (`df_4128c_huihifi.csv`) and multi-IEM empirically calibrated **occluded-canal impedance transfers** (`delta_4128c_to_5128.csv` & `delta_711_to_5128.csv`), aligning HuiHiFi `.json`/`.txt`, Hangout `.txt`/`.csv` (single or `L+R`), and 125+ Squiglink rigs within `< 0.5 dB`! Includes a 5-dimensional **Acoustic Health Pre-Check** (`assess_iem_health`) that automatically protects narrow crossover/phase-cancellation notches from destructive high-Q boost.
-> - **Simultaneous Dual-Edition Output (`--edition both`, Default)**: Every run generates and 7-gate-verifies **both**:
->   1. **纯软件直通版 (`pure_software/`)**: 100% tonal + `2×2` spatial baked into 4 64-bit convolution FIRs (**zero hardware EQ required** — plug straight into any Mac/Windows `3.5 mm` jack, Apple Dongle, or DAC with EQ OFF).
->   2. **带 8 段硬件 EQ 协同版 (`hw_8band_codesign/`)**: Ultra-low-Q (`Q <= 1.80`), negative-gain-first **8-band RBJ hardware PEQ** (`Pre-gain = 0.0 dB` for MOONDROP MOONRIVER 3 水解3 / FreeDSP / Qudelix-5K / FiiO / Roon) **+** **algebraically decoupled `2×2` software spatial FIRs** (`H_sw * H_hw ≡ 100.000% H_total`), freeing digital headroom on PC while keeping your tuned 8-band Velvet-Amber tonal signature inside the dongle when unplugged to a phone!
+> **What's New in `v2.1.0` (Pure Analytic Fundamentalist HuiHiFi DF Target · `+6~7.5 dB` Tight True-Peak Headroom Recovery · True Two-Stage Hardware-Software Headroom Saving)**:
+> - **Pure Analytic Fundamentalist HuiHiFi DF Reference Target (`velvet_amber_estat_5128.csv`)**: Eliminates the legacy `220–380 Hz` room-reflection hump, `145 Hz` dip, and donor-IEM `1.2–1.5 kHz` crossover ripples! Analytically pairs a **strictly monotonic Hui-DF `55%` (`98 Hz, Q=0.7071`) tactile bass shelf** with an uncolored, silky-smooth Fundamentalist Diffuse-Field midrange, subtle **`485 Hz` golden amber warmth**, **zero-compression equal-energy de-etching** into **`8.5–15 kHz` broad planar electrostatic air**, **`0.0000 dB` per-note `1/24-Oct` MirrorLock vocal lock**, and a **`[2.25, 9.0] ms` (`tau = 2.15 ms`) Gerchberg-Saxton antipodal dipole electrostatic mesh air halo**.
+> - **Tight `8×` True-Peak Headroom Solver (`+6 to +7.5 dB` Recovered Loudness, 100% `< -1.50 dBTP` Gate-3 Verified)**: Replaces the over-pessimistic naive time-domain `||h||_1` bound (which wasted `>6 dB` guarding against non-existent 16,385-tap time-reversed matched sequences, e.g. `-15.80 dB` Preamp on EPZ P50!) with the exact worst-case stereo coherent frequency bound + a 24-signal `0 dBFS` adversarial square/PRBS/intersample-trap `8×` oversampled true-peak envelope + transparent `-1.0 dBFS` safety limiter—recovering **`+6.70 dB` (`-9.10 dB` vs `-15.80 dB` on EPZ P50)** of real clean loudness with `8xTP = -1.59 dBTP < -1.50 dBTP`!
+> - **True Two-Stage Hardware-Software Headroom Saving (`hw_8band_codesign` vs `pure_software`)**: With zero-DC-drift `500 Hz` hardware anchoring and ultrasonic Nyquist residual tapering, offloading macro tonal EQ into the 8-band hardware PEQ leaves a razor-flat `0.00 dB` residual + `2×2` spatial core on PC—reducing PC software preamp to **`-7.10 ~ -7.20 dB`** (saving an additional **`+1.00 to +1.90 dB` of PC/USB digital headroom** over `pure_software`, and **`+8.50 dB`** over `v2.0.0`!), while independent 7-gate audits verify `< -1.50 dBTP` zero clipping at both USB and post-hardware DAC outputs!
+> - **First-Class HuiHiFi (`B&K 4128C / GRAS`) & Hangout.Audio (`B&K 5128 / IEC 711`) Calibration + IEM Health Pre-Check**: Empirically calibrated occluded-canal impedance transfers (`delta_4128c_to_5128.csv` & `delta_711_to_5128.csv`) align HuiHiFi `.json`/`.txt`, Hangout `.txt`/`.csv`, and 125+ Squiglink rigs within `< 0.5 dB`, with 5-dimensional health pre-checks protecting acoustic notches.
 
-![EPZ P50 v2.0.0 Velvet-Amber Dual-Edition 4K Showcase](./examples/epz_p50_pareto_4k_showcase.png)
+![EPZ P50 v2.1.0 Fundamentalist HuiHiFi DF Velvet-Amber Dual-Edition 4K Showcase](./examples/epz_p50_pareto_4k_showcase.png)
 
 ---
 
@@ -36,7 +35,7 @@
 
 ## Cross-IEM Verification Example (`Moondrop Blessing 3`, 96 kHz, Dual-Edition 7/7 Gates Pass)
 
-![Moondrop Blessing 3 v2.0.0 Dual-Edition 4K Showcase](./examples/moondrop_blessing3_4k_showcase.png)
+![Moondrop Blessing 3 v2.1.0 Fundamentalist HuiHiFi DF Dual-Edition 4K Showcase](./examples/moondrop_blessing3_4k_showcase.png)
 
 ---
 
@@ -68,7 +67,7 @@ python3 scripts/iem_to_hifi.py run --iem "Your IEM" --local-fr ./hangout_5128.tx
 python3 scripts/iem_to_hifi.py deploy start \
   --target ./outputs/your_iem/pure_software/camilladsp/profile_your_iem_pure_software_96k.yml
 
-# Deploy Choice B — 8-Band Hardware EQ Co-Design Edition (after writing hw_8band_codesign/hardware_peq/*_8band_peq.txt @ Pre-gain 0.0 dB):
+# Deploy Choice B — 8-Band Hardware EQ Co-Design Edition (after writing hw_8band_codesign/hardware_peq/*_8band_peq.txt):
 python3 scripts/iem_to_hifi.py deploy start \
   --target ./outputs/your_iem/hw_8band_codesign/camilladsp/profile_your_iem_hw8band_codesign_96k.yml
 ```

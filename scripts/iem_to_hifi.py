@@ -106,7 +106,7 @@ def cmd_run(args: argparse.Namespace) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     print("==============================================================================================", flush=True)
-    print(f"  iem=>hifi v2.0.0 Velvet-Amber Electrostatic Over-Ear Pipeline | Target: {args.iem or 'Local FR'} | Edition: {args.edition}", flush=True)
+    print(f"  iem=>hifi v2.1.0 Fundamentalist HuiHiFi DF × Velvet-Amber Pipeline | Target: {args.iem or 'Local FR'} | Edition: {args.edition}", flush=True)
     print("==============================================================================================", flush=True)
 
     if args.bundle_json:
@@ -186,21 +186,29 @@ def cmd_run(args: argparse.Namespace) -> None:
     print("  [4/5] 合成【纯软件版】与【8段硬件EQ协同版】双套 2×2 卷积核并执行七道确定性硬门禁终审...", flush=True)
     # 方案 A：纯软件直通版
     firs_pure = synthesize_2x2_firs(eq_res["eq_pure_software_F"], M_LL, M_RL, M_LR, M_RR, fs=fs, nfft=nfft, taps=taps, anchor=anchor)
-    preamp_pure_db, margin_pure_db = compute_safe_preamp_db(firs_pure, min_margin_db=1.50)
+    preamp_pure_db, margin_pure_db = compute_safe_preamp_db(firs_pure, fs=fs, min_margin_db=1.50)
     gate_pure = run_6gate_verification(firs_pure, preamp_pure_db, margin_pure_db, sp_res, tm, fs=fs, anchor=anchor)
     pure_ok = gate_pure.get("all_7_gates_passed", gate_pure["all_6_gates_passed"])
 
-    # 方案 B：带 8 段硬件 EQ 协同解耦版（同时验算软件级余量与软硬串联总输出七门禁！）
+    # 方案 B：带 8 段硬件 EQ 协同省余量解耦版（同时验算电脑软件 USB 输出级七门禁与软硬串联 DAC 总输出七门禁！）
     firs_codesign = synthesize_2x2_firs(eq_res["eq_hw_codesign_F"], M_LL, M_RL, M_LR, M_RR, fs=fs, nfft=nfft, taps=taps, anchor=anchor)
-    preamp_co_db, margin_co_sw_db, margin_co_tot_db, firs_co_cascade = compute_codesign_safe_preamp_db(
-        firs_codesign, eq_res["hardware_peq"]["_sos"], min_margin_db=1.50
+    preamp_co_db, margin_co_sw_db, margin_co_tot_db, firs_co_cascade, hw_co_pregain_db = compute_codesign_safe_preamp_db(
+        firs_codesign, eq_res["hardware_peq"]["_sos"], fs=fs, min_margin_db=1.50
+    )
+    eq_res["hardware_peq"]["codesign_hardware_pre_gain_db"] = hw_co_pregain_db
+    gate_codesign_sw = run_6gate_verification(
+        firs_codesign, preamp_co_db, margin_co_sw_db, sp_res, eq_res["transients_hw_codesign_sw"], fs=fs, anchor=anchor
     )
     gate_codesign_cascade = run_6gate_verification(
         firs_co_cascade, preamp_co_db, min(margin_co_sw_db, margin_co_tot_db), sp_res, tm, fs=fs, anchor=anchor
     )
+    gate_codesign_cascade["software_stage_preamp_db"] = preamp_co_db
+    gate_codesign_cascade["hardware_stage_pre_gain_db"] = hw_co_pregain_db
+    gate_codesign_cascade["usb_headroom_saved_vs_pure_sw_db"] = round(preamp_co_db - preamp_pure_db, 2)
     gate_codesign_cascade["software_pre_hw_margin_db"] = margin_co_sw_db
+    gate_codesign_cascade["software_stage_8x_dbtp"] = gate_codesign_sw["worst_adversarial_8x_dbtp"]
     gate_codesign_cascade["post_hw_dac_margin_db"] = margin_co_tot_db
-    co_ok = gate_codesign_cascade.get("all_7_gates_passed", gate_codesign_cascade["all_6_gates_passed"])
+    co_ok = gate_codesign_cascade.get("all_7_gates_passed", gate_codesign_cascade["all_6_gates_passed"]) and gate_codesign_sw["gates"]["gate3_adversarial_8x_dbtp_lt_m1p5"]
 
     if args.edition == "pure_software":
         all_ok = pure_ok
@@ -217,8 +225,8 @@ def cmd_run(args: argparse.Namespace) -> None:
     )
     print(
         f"        ✓ [方案 B · {args.hw_bands}段EQ协同版] 7-Gate={'ALL PASS' if co_ok else 'WARN'} | "
-        f"Preamp={preamp_co_db:+.2f}dB (SW余量 +{margin_co_sw_db:.2f}dB / 硬件后DAC余量 +{margin_co_tot_db:.2f}dB) | "
-        f"8xTP={gate_codesign_cascade['worst_adversarial_8x_dbtp']:+.2f}dBTP | E02={gate_codesign_cascade['written_fir_e02_direct_pct']:.2f}%",
+        f"PC SW Preamp={preamp_co_db:+.2f}dB (省 {preamp_co_db - preamp_pure_db:+.2f}dB USB余量, SW 8xTP={gate_codesign_sw['worst_adversarial_8x_dbtp']:+.2f}dBTP) "
+        f"+ HW Pre={hw_co_pregain_db:+.2f}dB | DAC 8xTP={gate_codesign_cascade['worst_adversarial_8x_dbtp']:+.2f}dBTP | E02={gate_codesign_cascade['written_fir_e02_direct_pct']:.2f}%",
         flush=True,
     )
 
@@ -233,6 +241,7 @@ def cmd_run(args: argparse.Namespace) -> None:
         hw_peq=eq_res["hardware_peq"],
         firs_hw_codesign=firs_codesign,
         preamp_hw_codesign_db=preamp_co_db,
+        hw_codesign_pregain_db=hw_co_pregain_db,
         edition=args.edition,
         capture_device=cap_dev,
         playback_device=pb_dev,
@@ -251,7 +260,7 @@ def cmd_run(args: argparse.Namespace) -> None:
 
     primary_gates = gate_pure if args.edition != "hw_8band_codesign" else gate_codesign_cascade
     audit_obj: dict[str, Any] = {
-        "tool": "iem=>hifi (iem-to-hifi v2.0.0 Velvet-Amber Electrostatic Over-Ear Reference · Dual-Edition)",
+        "tool": "iem=>hifi (iem-to-hifi v2.1.0 Fundamentalist HuiHiFi DF × Velvet-Amber Electrostatic Over-Ear Reference · Tight-Headroom Dual-Edition)",
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "elapsed_seconds": round(time.time() - t0, 2),
         "iem_name": iem_name,
@@ -277,6 +286,7 @@ def cmd_run(args: argparse.Namespace) -> None:
         "spatial_2x2": sp_res,
         "verification_6gates": primary_gates,
         "verification_7gates_pure_software": gate_pure,
+        "verification_7gates_hw_codesign_sw_stage": gate_codesign_sw,
         "verification_7gates_hw_codesign_cascade": gate_codesign_cascade,
         "hardware_peq": {k: v for k, v in eq_res["hardware_peq"].items() if not k.startswith("_")},
         "exported_files": {**exported, "showcase_4k_png": str(png_path)},
@@ -284,7 +294,7 @@ def cmd_run(args: argparse.Namespace) -> None:
     audit_p = out_dir / "iem_to_hifi_full_audit.json"
     audit_p.write_text(json.dumps(audit_obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    print(f"\n✅ iem=>hifi v2.0.0 全链路调校与双版本七道硬门禁完成！(耗时 {time.time() - t0:.1f}s)", flush=True)
+    print(f"\n✅ iem=>hifi v2.1.0 全链路调校与双版本七道硬门禁完成！(耗时 {time.time() - t0:.1f}s)", flush=True)
     print(f"   • 双版本选择指南 : {exported['choose_edition_guide_md']}", flush=True)
     print(f"   • 完整审计报告   : {audit_p}", flush=True)
     print(f"   • 4K 复核全景图  : {png_path}", flush=True)
