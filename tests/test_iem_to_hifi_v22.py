@@ -138,7 +138,8 @@ class TestIemToHifiV22(unittest.TestCase):
         self.assertLessEqual(sp["stereo_rho04_power_max_dev_db"], 0.25)
         self.assertGreaterEqual(sp["spatial_crest_factor_delta_min_db"], -0.15)
         self.assertLessEqual(sp["estat_late_10_25ms_floor_db"], -35.0)
-        self.assertLessEqual(sp["antipodal_t0_crosstalk_db"], -25.0)
+        self.assertLessEqual(sp["antipodal_t0_crosstalk_db"], -120.0)
+        self.assertLessEqual(sp["haas_0_to_0p32ms_xtalk_db"], -120.0)
         # 验证严格左右几何镜像对称声场球顶 (M_LL ≡ M_RR, M_RL ≡ M_LR => 侧场与硬摇摆 0.0000 dB 零歪斜)
         np.testing.assert_allclose(M_LL, M_RR, atol=1e-12)
         np.testing.assert_allclose(M_RL, M_LR, atol=1e-12)
@@ -187,6 +188,7 @@ class TestIemToHifiV22(unittest.TestCase):
         self.assertTrue(g_music["all_7_gates_passed"], msg=str(g_music["gates"]))
         self.assertTrue(g_strict["all_7_gates_passed"], msg=str(g_strict["gates"]))
         self.assertEqual(g_music["holdout_limiter_clipped_samples"], 0)
+        self.assertLessEqual(g_music["written_haas_onset_xtalk_db"], -120.0)
         self.assertLessEqual(g_music["written_side_comb_ripple_ptp_db"], 0.45)
         self.assertGreaterEqual(g_music["written_wet_vocal_iacc_retention"], 0.90)
 
@@ -245,17 +247,17 @@ class TestIemToHifiV22(unittest.TestCase):
         g_lopsided = run_6gate_verification(firs_lopsided_side, pre_music, mar_music, sp, eq_res["transients"], fs=fs, anchor=anc, headroom_policy="music")
         self.assertFalse(g_lopsided["gates"]["gate4_written_fir_center_side_and_azimuth"])
 
-        # 反向故障注入测试 4：若注入旧版强 t=0 反相负串扰扩展器 (干人声仍 0.000 dB 居中，但微湿人声被解构为环绕散焦)，新增湿人声 IACC 门禁必须拦截！
+        # 反向故障注入测试 4：若注入旧版 t=0 反相负串扰扩展器 (破坏前 0.33ms 哈斯波前零串扰与湿人声结像)，新增 Gate 6 哈斯零串扰与湿人声 IACC 门禁必须双重拦截！
         m_ch = 0.5 * (firs_pure["LL"] + firs_pure["RL"])
-        s_ch = 0.5 * (firs_pure["LL"] - firs_pure["RL"])
         firs_wet_defocus = {
-            "LL": m_ch + 2.2 * s_ch,
-            "RL": m_ch - 2.2 * s_ch,
-            "RR": m_ch + 2.2 * s_ch,
-            "LR": m_ch - 2.2 * s_ch,
+            "LL": 2.1 * m_ch,
+            "RL": -1.1 * m_ch,
+            "RR": 2.1 * m_ch,
+            "LR": -1.1 * m_ch,
         }
         g_defocus = run_6gate_verification(firs_wet_defocus, pre_music, mar_music, sp, eq_res["transients"], fs=fs, anchor=anc, headroom_policy="music")
         self.assertFalse(g_defocus["gates"]["gate6_spatial_lock_and_zero_crest_tax"])
+        self.assertGreater(g_defocus["written_haas_onset_xtalk_db"], -20.0)
         self.assertLess(g_defocus["written_wet_vocal_iacc_retention"], 0.80)
 
     def test_probe_reports_anti_hiss_bitdepth_and_volume_telemetry(self) -> None:
@@ -302,6 +304,13 @@ class TestIemToHifiV22(unittest.TestCase):
                 self.assertEqual(parsed["devices"]["playback"]["type"], backend)
                 self.assertEqual(parsed["devices"]["resampler"], {"type": "AsyncSinc", "profile": "Accurate"})
                 self.assertFalse(parsed["filters"]["safety_peak_guard"]["parameters"]["soft_clip"])
+                dry_yml_p = Path(exp["camilladsp_dry_bypass_yaml"])
+                dry_parsed = yaml.safe_load(dry_yml_p.read_text(encoding="utf-8"))
+                self.assertAlmostEqual(
+                    dry_parsed["filters"]["dry_match_gain"]["parameters"]["gain"],
+                    exp["dry_bypass_lufs_matched_gain_db"],
+                    places=2,
+                )
 
                 # 注入带冒号、井号、双引号的极端设备名验证 YAML 100% 合法可解析
                 tricky_cap = 'Loopback: "BlackHole #1" [Virtual]'

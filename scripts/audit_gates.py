@@ -535,7 +535,14 @@ def run_6gate_verification(
     gd_ptp_ok = eq_transients.get("wideband_gd_ptp_200_16k_us", 0.0) <= 550.0
     g1_pass = (eq_transients["csd_t30_hf_us"] <= csd_limit_us) and net_csd_ok and gd_std_ok and gd_ptp_ok and (abs(eq_transients["gd_60hz_ms"]) <= 1.20)
 
-    # Gate 6: 空间锁定 + 人声核心防伴奏掩蔽 (600–3600Hz Side-Mid <= +1.50dB) + 写盘零侧场梳状纹波 + 写盘湿人声结像稳固度 + 方案 C 防压缩空间动态透明性硬门禁
+    # Gate 6: 空间锁定 + 写盘前 0.28ms 哈斯波前零串扰 + 人声核心防伴奏掩蔽 + 写盘零侧场梳状纹波 + 写盘湿人声结像稳固度 + 方案 C 防压缩空间动态透明性硬门禁
+    n_haas_w = max(6, int(round(0.28 * fs / 1000.0)))
+    haas_ref_pk = max(float(np.max(np.abs(firs["LL"]))), 1e-30)
+    written_haas_onset_xtalk_db = round(
+        20.0 * math.log10(max(float(np.max(np.abs(firs["RL"][: min(len(firs["RL"]), pkLw + n_haas_w)]))) / haas_ref_pk, 1e-12)),
+        2,
+    )
+
     fg_rip = np.geomspace(150.0, min(16000.0, nyq * 0.86), 768)
     sm_w_db = 20.0 * np.log10(np.maximum(np.abs(sL_w), 1e-12) / np.maximum(np.abs(fL), 1e-12))
     sm_log = np.interp(fg_rip, F, sm_w_db)
@@ -593,6 +600,7 @@ def run_6gate_verification(
         spatial_metrics["sub_25_80hz_IACC"] >= 0.998
         and spatial_metrics["vocal_core_1k_3k6_IACC"] >= 0.935
         and spatial_metrics.get("vocal_core_600_3k6_side_over_mid_max_db", 0.0) <= 1.50
+        and written_haas_onset_xtalk_db <= -60.0
         and written_side_comb_ripple_ptp_db <= 0.55
         and written_wet_vocal_iacc_retention >= 0.88
         and spatial_metrics["binaural_comb_err_db"] <= 0.005
@@ -649,6 +657,7 @@ def run_6gate_verification(
         "written_fir_body_200_1k_lag_L_ms": lag_pbLw,
         "written_fir_body_200_1k_lag_R_ms": lag_pbRw,
         "written_fir_vocal_240_4500_lr_split_ms": lr_split_ms,
+        "written_haas_onset_xtalk_db": written_haas_onset_xtalk_db,
         "written_side_comb_ripple_ptp_db": written_side_comb_ripple_ptp_db,
         "written_wet_vocal_iacc_in": round(wet_vocal_iacc_in, 4),
         "written_wet_vocal_iacc_out": round(wet_vocal_iacc_out, 4),

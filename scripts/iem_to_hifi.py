@@ -181,7 +181,7 @@ def cmd_run(args: argparse.Namespace) -> None:
         flush=True,
     )
 
-    print(f"  [3/5] 方案 C 零 Crest 税功率守恒 + Kuhn 频变头影 + <9.5 ms 快收偶极光晕 2×2 空间合成 (spatial={args.spatial})...", flush=True)
+    print(f"  [3/5] 方案 C · r22 哈斯波前零串扰 + +0.365ms 球面人头绕射 + 偶极光晕 2×2 空间合成 (spatial={args.spatial})...", flush=True)
     M_LL, M_RL, M_LR, M_RR, sp_res = build_apex_2x2_spatial(
         fs=fs,
         nfft=nfft,
@@ -189,10 +189,10 @@ def cmd_run(args: argparse.Namespace) -> None:
         eq_final_F=eq_res["eq_final_F"],
     )
     print(
-        f"        ✓ SideChest={sp_res['chest_180_650hz_ASW_pct']:.1f}% | SideMid={sp_res['mid_500_2000hz_ASW_pct']:.1f}% | "
-        f"SideAir={sp_res['air_5k_13k5_ASW_pct']:.1f}% | Width={sp_res.get('side_stereo_width_boost_db', 0):+.2f}dB | "
+        f"        ✓ HaasOnset(0..0.32ms)={sp_res.get('haas_0_to_0p32ms_xtalk_db', -240):.1f}dB | "
+        f"t0串扰={sp_res.get('antipodal_t0_crosstalk_db', -240):.1f}dB | "
         f"ΔP_0.4={sp_res.get('stereo_rho04_power_max_dev_db', 0):.3f}dB | ΔCrest={sp_res.get('spatial_crest_factor_delta_min_db', 0):+.3f}dB | "
-        f"对侧串扰={sp_res.get('antipodal_t0_crosstalk_db', 0):.1f}dB | AzStd={sp_res['azimuth_13pan_ild_std_db']:.3f}dB",
+        f"Halo={sp_res.get('estat_dipole_halo_2p2_9p5ms_db', -40):.1f}dB | AzStd={sp_res['azimuth_13pan_ild_std_db']:.3f}dB",
         flush=True,
     )
 

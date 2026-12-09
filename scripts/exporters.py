@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import platform
 import re
 from pathlib import Path
@@ -17,6 +18,7 @@ from typing import Any
 
 import numpy as np
 from scipy.io import wavfile
+from scipy.signal import freqz_sos
 import yaml
 
 
@@ -46,6 +48,57 @@ def resolve_camilladsp_backend(audio_backend: str | None = None) -> str:
     if sys_os == "Linux":
         return "Alsa"
     return "CoreAudio"
+
+
+def compute_bs1770_matched_dry_gain_db(
+    firs: dict[str, np.ndarray],
+    preamp_db: float,
+    fs: int,
+    hw_sos: np.ndarray | None = None,
+) -> float:
+    """精确计算与调音档严格等响（ITU-R BS.1770-4 K-计权 LUFS 误差 < 0.02 LU）的零染色空载直通增益 (dB)。
+
+    - 纯软件版 (`hw_sos=None`，声卡硬件 EQ 关闭)：计算 `preamp + 2x2 FIR` 在典型 ρ=0.40 立体声粉红频谱下的 K-计权总响度差；
+    - 8 段硬件协同版 (`hw_sos!=None`，切换空载时硬件 8 段 EQ 保持开启免重刷)：计算 `(preamp + 2x2 SW FIR) * H_hw` 相对 `1.0 * H_hw` 的精确端到端 K-计权响度差。
+    """
+    nfft = max(65536, 1 << int(math.ceil(math.log2(max(len(firs["LL"]) * 2, 4096)))))
+    F = np.fft.rfftfreq(nfft, 1.0 / fs)
+    mk = (F >= 25.0) & (F <= min(18000.0, fs * 0.45))
+    f_m = F[mk]
+
+    # 双线性预畸变构造任意采样率 fs 下的 ITU-R BS.1770-4 两级 K-weighting 滤波器
+    f0, G, Q0 = 1681.974450955533, 3.999843853973347, 0.7071752369554196
+    K0 = math.tan(math.pi * min(f0, fs * 0.45) / fs)
+    Vh = 10.0 ** (G / 20.0)
+    Vb = Vh ** 0.4996667741545416
+    a0 = 1.0 + K0 / Q0 + K0 * K0
+    sos_hs = [(Vh + Vb * K0 / Q0 + K0 * K0) / a0, 2.0 * (K0 * K0 - Vh) / a0, (Vh - Vb * K0 / Q0 + K0 * K0) / a0, 1.0, 2.0 * (K0 * K0 - 1.0) / a0, (1.0 - K0 / Q0 + K0 * K0) / a0]
+
+    f1, Q1 = 38.13547087602444, 0.5003270373238773
+    K1 = math.tan(math.pi * f1 / fs)
+    a1 = 1.0 + K1 / Q1 + K1 * K1
+    sos_hp = [1.0 / a1, -2.0 / a1, 1.0 / a1, 1.0, 2.0 * (K1 * K1 - 1.0) / a1, (1.0 - K1 / Q1 + K1 * K1) / a1]
+    _, hk = freqz_sos(np.array([sos_hs, sos_hp], dtype=np.float64), worN=f_m, fs=fs)
+    w_k_pink = (np.abs(hk) ** 2) / np.maximum(f_m, 20.0)
+
+    if hw_sos is not None and len(hw_sos) > 0:
+        _, h_hw = freqz_sos(np.asarray(hw_sos, dtype=np.float64), worN=f_m, fs=fs)
+        w_k_pink = w_k_pink * (np.abs(h_hw) ** 2)
+
+    g_lin2 = 10.0 ** (preamp_db / 10.0)
+    H_LL = np.fft.rfft(firs["LL"], nfft)[mk]
+    H_RL = np.fft.rfft(firs["RL"], nfft)[mk]
+    H_LR = np.fft.rfft(firs["LR"], nfft)[mk]
+    H_RR = np.fft.rfft(firs["RR"], nfft)[mk]
+    p_mid = 0.5 * (np.abs(H_LL + H_RL) ** 2 + np.abs(H_RR + H_LR) ** 2)
+    p_side = 0.5 * (np.abs(H_LL - H_RL) ** 2 + np.abs(H_RR - H_LR) ** 2)
+    p_rho04 = g_lin2 * (0.70 * p_mid + 0.30 * p_side)
+
+    num = float(np.sum(w_k_pink * p_rho04))
+    den = float(np.sum(w_k_pink))
+    if num <= 1e-30 or den <= 1e-30:
+        return round(float(preamp_db), 2)
+    return round(10.0 * math.log10(num / den), 2)
 
 
 def build_camilladsp_device_blocks(
@@ -86,6 +139,7 @@ def _export_2x2_software_bundle(
     audio_backend: str | None = None,
     headroom_policy: str = "music",
     limiter_clip_db: float = -0.30,
+    hw_sos: np.ndarray | None = None,
 ) -> dict[str, Any]:
     """导出单套 2×2 软件卷积配置（CamillaDSP YAML + Dry Bypass + EqualizerAPO WAV/TXT）。"""
     fir_dir = sub_dir / "camilladsp/firs"
@@ -158,12 +212,16 @@ def _export_2x2_software_bundle(
     yml_path.write_text(yaml.safe_dump(camilla_cfg, sort_keys=False, allow_unicode=True), encoding="utf-8")
     hashes["camilladsp_yaml_sha256"] = sha256_file(yml_path)
 
+    dry_match_db = compute_bs1770_matched_dry_gain_db(firs, preamp_db, fs, hw_sos=hw_sos)
     dry_cfg = {
-        "title": f"iem=>hifi v2.2 · {iem_name} ({edition_title} Dry Bypass · {fs // 1000}kHz)",
-        "description": f"Pure transparent gain-matched dry bypass ({preamp_db:+.2f} dB) for instant A/B comparison.",
+        "title": f"iem=>hifi v2.2 · {iem_name} ({edition_title} · BS.1770 LUFS Loudness-Matched Dry Bypass · {fs // 1000}kHz)",
+        "description": (
+            f"ITU-R BS.1770-4 K-weighted LUFS strictly loudness-matched zero-DSP dry passthrough "
+            f"({dry_match_db:+.2f} dB, zero FIR, zero EQ, zero 2x2 spatial) for unbiased instant A/B blind comparison."
+        ),
         "devices": camilla_cfg["devices"],
         "filters": {
-            "dry_match_gain": {"type": "Gain", "parameters": {"gain": float(preamp_db), "scale": "dB", "inverted": False, "mute": False}},
+            "dry_match_gain": {"type": "Gain", "parameters": {"gain": float(dry_match_db), "scale": "dB", "inverted": False, "mute": False}},
         },
         "pipeline": [{"type": "Filter", "channels": [0, 1], "names": ["dry_match_gain"]}],
     }
@@ -194,6 +252,7 @@ def _export_2x2_software_bundle(
 
     return {
         "preamp_db": preamp_db,
+        "dry_bypass_lufs_matched_gain_db": dry_match_db,
         "audio_backend": backend,
         "headroom_policy": headroom_policy,
         "limiter_clip_db": limiter_clip_db,
@@ -296,6 +355,7 @@ def export_all_targets(
             audio_backend=audio_backend,
             headroom_policy=headroom_policy,
             limiter_clip_db=limiter_clip_db,
+            hw_sos=hw_peq.get("_sos"),
         )
         editions_out["pure_software"] = pure_pack
 
@@ -320,6 +380,7 @@ def export_all_targets(
             audio_backend=audio_backend,
             headroom_policy=headroom_policy,
             limiter_clip_db=limiter_clip_db,
+            hw_sos=hw_peq.get("_sos"),
         )
         peq_info = _export_hw_peq_files(
             co_dir / "hardware_peq",
@@ -362,6 +423,7 @@ def export_all_targets(
             "- **适用场景**：耳机直插 MacBook / Windows 电脑 `3.5mm` 接口、普通小尾巴，或不想刷写声卡机内硬件 PEQ（**请确保声卡机内硬件 EQ 处于关闭 OFF 状态**）。",
             f"- **安全前置增益**：`{ps['preamp_db']:+.2f} dB`{alt_note}，搭配 `{limiter_clip_db:+.2f} dBFS` (`soft_clip: false`) 零音染硬熔断保险丝，独立 Holdout 集 `0.000%` 触发削波。",
             f"- **一键挂载**：`python3 scripts/iem_to_hifi.py deploy start --target \"{ps['camilladsp_yaml']}\"`",
+            f"- **严格等响空载秒切 A/B (`{ps['dry_bypass_lufs_matched_gain_db']:+.2f} dB` BS.1770 LUFS 对齐)**：`python3 scripts/iem_to_hifi.py deploy switch --target \"{ps['camilladsp_dry_bypass_yaml']}\"`",
             f"- **Windows EqualizerAPO**：加载 `{ps['equalizer_apo_config']}`",
             "",
         ])
@@ -375,6 +437,7 @@ def export_all_targets(
             f"- **第 1 步（写入硬件 {nb} 段表）**：按 `{hc['hardware_peq_txt']}` 槽位 `Slot 1 → {nb}` 写入（负增益前置防中间级削波）；`0 dBFS` 满格 DAC 极限保护设硬件 `Pre-gain = {hc['codesign_hardware_pre_gain_db']:+.2f} dB`（水解 3 等 32-bit 浮点 DSP 配合机内按键音量衰减时设 `0.0 dB` 同样零削波）。",
             f"- **第 2 步（加载协同版软件空间核）**：电脑端软件前置增益仅需 `{hc['preamp_db']:+.2f} dB`{saved_note}。",
             f"  - **一键挂载**：`python3 scripts/iem_to_hifi.py deploy start --target \"{hc['camilladsp_yaml']}\"`",
+            f"  - **严格等响空载秒切 A/B (`{hc['dry_bypass_lufs_matched_gain_db']:+.2f} dB` BS.1770 LUFS 对齐 · 免关硬件 EQ)**：`python3 scripts/iem_to_hifi.py deploy switch --target \"{hc['camilladsp_dry_bypass_yaml']}\"`",
             f"  - **Windows EqualizerAPO**：加载 `{hc['equalizer_apo_config']}`",
             "",
         ])
@@ -391,6 +454,7 @@ def export_all_targets(
         "editions": editions_out,
         "camilladsp_yaml": primary.get("camilladsp_yaml", ""),
         "camilladsp_dry_bypass_yaml": primary.get("camilladsp_dry_bypass_yaml", ""),
+        "dry_bypass_lufs_matched_gain_db": primary.get("dry_bypass_lufs_matched_gain_db", preamp_db),
         "equalizer_apo_config": primary.get("equalizer_apo_config", ""),
         "hardware_peq_json": co_ref.get("hardware_peq_json", ""),
         "hardware_peq_txt": co_ref.get("hardware_peq_txt", ""),

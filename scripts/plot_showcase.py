@@ -97,38 +97,46 @@ def render_4k_showcase(
     )
     ax2.legend(loc="upper right", fontsize=7.5, facecolor="#10141c", edgecolor="#30394a", labelcolor="#e6edf5")
 
-    # ===== 面板 3：方案 C 零 Crest 税大耳空间画像 =====
+    # ===== 面板 3：r22 哈斯波前零串扰物理头戴结像 × 湿人声稳固度 × 零压缩空间画像 =====
     ax3 = axes[1, 0]
-    w_boost = float(sp_res.get("side_stereo_width_boost_db", 0.0))
-    halo_db = float(sp_res.get("estat_dipole_halo_2p2_9p5ms_db", -30.0))
+    haas_xt = float(gate_res.get("written_haas_onset_xtalk_db", sp_res.get("haas_0_to_0p32ms_xtalk_db", -240.0)))
+    wet_ret_pct = float(gate_res.get("written_wet_vocal_iacc_retention", 0.99)) * 100.0
+    comb_rip = float(gate_res.get("written_side_comb_ripple_ptp_db", 0.25))
+    az_std = float(gate_res.get("written_fir_azimuth_13pan_ild_std_db", sp_res.get("azimuth_13pan_ild_std_db", 0.42)))
     cf_delta = float(sp_res.get("spatial_crest_factor_delta_min_db", 0.0))
-    cats = ["侧场扩展\nWidth×12", "中频空间\nSideMid%×2", "静电空气\nSideAir%×3", "近耳偶极光晕\n(40+Halo dB)", "动态零压缩\n15+10·ΔCrest"]
+    cats = [
+        "哈斯波前零串扰\n0..0.33ms Xtalk",
+        "湿人声结像保持\nWetVocal IACC",
+        "侧场零梳状锯齿\nSide Comb PTP",
+        "13方位声像一致\nAzimuth Std",
+        "动态零压缩\nCrest Factor Δ",
+    ]
     vals3 = [
-        max(0.8, w_boost * 12.0),
-        max(0.8, sp_res["mid_500_2000hz_ASW_pct"] * 2.0),
-        max(0.8, sp_res["air_5k_13k5_ASW_pct"] * 3.0),
-        max(1.0, 40.0 + halo_db),
-        max(1.0, 15.0 + 10.0 * cf_delta),
+        min(32.0, max(5.0, abs(haas_xt) / 8.0)),
+        max(5.0, wet_ret_pct * 0.30),
+        max(5.0, (1.0 - min(comb_rip, 0.90)) * 30.0),
+        max(5.0, (1.0 - min(az_std, 0.90)) * 32.0),
+        max(5.0, 24.0 + 10.0 * cf_delta),
     ]
     txts3 = [
-        f"{w_boost:+.2f}dB",
-        f"{sp_res['mid_500_2000hz_ASW_pct']:.1f}%",
-        f"{sp_res['air_5k_13k5_ASW_pct']:.1f}%",
-        f"{halo_db:.1f}dB",
+        f"{haas_xt:.0f}dB",
+        f"{wet_ret_pct:.1f}%",
+        f"{comb_rip:.2f}dB",
+        f"{az_std:.3f}dB",
         f"ΔCF {cf_delta:+.2f}dB",
     ]
     cols3 = ["#00d4ff", "#2ec4b6", "#72efdd", "#f4a261", "#ffca3a"]
     x3 = np.arange(len(cats))
     bars = ax3.bar(x3, vals3, width=0.52, color=cols3, alpha=0.92)
     for bar, v, t in zip(bars, vals3, txts3):
-        ax3.text(bar.get_x() + bar.get_width() / 2, v + 0.35, t, ha="center", va="bottom", color="#ffffff", fontsize=9.2, fontweight="bold")
+        ax3.text(bar.get_x() + bar.get_width() / 2, v + 0.45, t, ha="center", va="bottom", color="#ffffff", fontsize=9.2, fontweight="bold")
     ax3.set_xticks(x3)
-    ax3.set_xticklabels(cats, fontsize=8.6, color="#e6edf5")
+    ax3.set_xticklabels(cats, fontsize=8.5, color="#e6edf5")
     ax3.set_ylim(0, max(vals3) * 1.28)
-    ax3.set_ylabel("Scheme-C Zero-Crest-Tax Headstage Profile", color="#e6edf5", fontsize=10)
+    ax3.set_ylabel("r22 Haas-Protected Physical Over-Ear Profile", color="#e6edf5", fontsize=10)
     ax3.set_title(
-        f"③ 方案 C 零压缩空间核 × Kuhn 频变头影 × <9.5ms 快收偶极光晕（对侧串扰 {sp_res.get('antipodal_t0_crosstalk_db', -30):.1f} dB）",
-        color="#ffffff", fontsize=10.8, fontweight="bold", pad=9,
+        f"③ r22 哈斯波前零串扰 ({haas_xt:.0f} dB) × +0.365ms 球面人头绕射 × 干湿人声刀刻结像 (IACC保持 {wet_ret_pct:.1f}%)",
+        color="#ffffff", fontsize=10.6, fontweight="bold", pad=9,
     )
 
     # ===== 面板 4：纯软件完整曲线 vs 8 段硬件 PEQ + 软件协同解耦残差 × 七门禁双签总账 =====
